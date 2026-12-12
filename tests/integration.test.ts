@@ -186,6 +186,9 @@ test('HTTP content, access, revision, feed and session regression suite', {skip:
     const program = createdProgram.data.program;
     const programUrl = executiveRoot + '/' + program.slug;
     assert.equal((await request(programUrl, 'GET', undefined, '')).status, 404);
+    assert.equal((await request(programUrl + '/preview', 'GET', undefined, '')).status, 401);
+    assert.equal((await request(programUrl + '/preview', 'GET', undefined, studentToken)).status, 404);
+    assert.equal((await request(programUrl + '/preview')).data.program.status, 'Draft');
     assert.equal((await request(programUrl, 'PUT', { ...programPayload, status: 'Published', __v: program.__v })).status, 200);
     assert.equal((await request(programUrl, 'PUT', { ...programPayload, __v: program.__v })).status, 409);
     assert.equal((await request('/certifications/' + program._id)).status, 404);
@@ -200,15 +203,25 @@ test('HTTP content, access, revision, feed and session regression suite', {skip:
     const cohortPayload = {
       title: 'First cohort', status: 'Published', startDate: '2099-01-03', endDate: '2099-01-10',
       application: 'codin', registrationState: 'open', fee: 0, requiredCredits: 2, requiredCoursesCount: 1,
+      closes: '2099-01-02', deliveryFormat: 'Blended', location: 'Field Institute',
       courses: [{ courseId: String(executiveCourse.insertedId), isOptional: false }],
     };
-    const firstResult = await request(programUrl + '/cohorts', 'POST', cohortPayload);
+    const blockedCohort = await request(programUrl + '/cohorts', 'POST', { ...cohortPayload, endDate: '' });
+    assert.equal(blockedCohort.status, 400);
+    assert.match(blockedCohort.data.error, /start and end dates.*Publish the assigned LMS courses/);
+    const firstResult = await request(programUrl + '/cohorts', 'POST', { ...cohortPayload, registrationState: 'closed' });
     assert.equal(firstResult.status, 201, JSON.stringify(firstResult.data));
     const first = firstResult.data.cohort;
     const firstUrl = programUrl + '/cohorts/' + first.slug;
     const assignedCourse = (await request('/courses/qa-executive-course')).data.course;
     const publishFirstCourse = await request('/courses/' + executiveCourse.insertedId, 'PUT', { status: 'Published', __v: assignedCourse.__v });
     assert.equal(publishFirstCourse.status, 200, JSON.stringify(publishFirstCourse.data));
+    assert.equal((await request(firstUrl, 'PUT', { ...first, registrationState: 'open' })).status, 200);
+    const [publicCohortSummary] = (await request(programUrl, 'GET', undefined, '')).data.program.cohorts;
+    assert.equal(publicCohortSummary.deliveryFormat, 'Blended');
+    assert.equal(publicCohortSummary.location, 'Field Institute');
+    assert.equal(publicCohortSummary.closes, '2099-01-02');
+    assert.equal(publicCohortSummary.fee, 0);
     assert.equal((await request('/courses/qa-executive-course', 'GET', undefined, '')).status, 404);
     assert.equal((await request('/enroll', 'POST', { slug: 'qa-executive-course' }, studentToken)).status, 403);
     const submitted = await request(firstUrl + '/apply', 'POST', { optional: [] }, studentToken);
@@ -225,6 +238,8 @@ test('HTTP content, access, revision, feed and session regression suite', {skip:
     const second = secondResult.data.cohort;
     const secondUrl = programUrl + '/cohorts/' + second.slug;
     assert.equal(second.status, 'Draft');
+    assert.equal((await request(programUrl + '/preview?cohort=' + second.slug)).data.program.cohorts.find((item: any) => item.slug === second.slug).status, 'Draft');
+    assert.equal((await request(secondUrl, 'GET', undefined, '')).status, 404);
     assert.notEqual(second.courses[0].courseId, first.courses[0].courseId);
     assert.equal((await request(programUrl + '/cohorts', 'POST', copyPayload)).data.cohort._id, second._id);
     const copiedCourse = await db.collection('courses').findOne({ _id: new mongoose.Types.ObjectId(second.courses[0].courseId) });

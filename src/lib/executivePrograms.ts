@@ -19,7 +19,7 @@ export type ExecutiveProgram = {
 export type CohortCourse = { courseId: string; isOptional: boolean; title?: string; slug?: string; credits?: number; description?: string };
 export type ExecutiveCohort = {
   _id: string; __v: number; slug: string; title: string; description?: string; status: string;
-  startDate?: string; endDate?: string; location?: string; schedule?: string;
+  startDate?: string; endDate?: string; location?: string; deliveryFormat?: string; schedule?: string;
   registrationState: 'open' | 'closed'; opens?: string; closes?: string;
   application: 'codin' | 'organiser'; applicationUrl?: string;
   fee: number; paymentInstructions?: string; requiredCredits: number; requiredCoursesCount: number; courses: CohortCourse[];
@@ -32,6 +32,15 @@ export function cohortApplicationsOpen(cohort: ExecutiveCohort, now = Date.now()
   return getEffectiveStatus(cohort, now) !== 'Draft' && cohort.status !== 'Archived'
     && getEffectiveStatus(cohort, now) !== 'Completed' && cohort.registrationState === 'open'
     && (opens === undefined || opens <= now) && (closes === undefined || closes >= now);
+}
+
+export function cohortReadiness(cohort: Pick<ExecutiveCohort, 'startDate' | 'endDate' | 'application' | 'applicationUrl' | 'courses'>, unpublishedCourses = 0) {
+  const issues: string[] = [];
+  if (!cohort.startDate || !cohort.endDate) issues.push('Set the cohort start and end dates.');
+  if (cohort.application === 'organiser' && !/^https?:\/\/[^\s/]+/i.test(cohort.applicationUrl || '')) issues.push('Add the organiser’s application link.');
+  if (cohort.application === 'codin' && !cohort.courses.length) issues.push('Add at least one LMS course for CoDIN registration.');
+  if (unpublishedCourses) issues.push('Publish the assigned LMS courses.');
+  return issues;
 }
 
 export function cohortCourseSelection(cohort: Pick<ExecutiveCohort, 'courses' | 'requiredCredits' | 'requiredCoursesCount'>, optional: readonly string[]) {

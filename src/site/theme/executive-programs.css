@@ -92,6 +92,46 @@
 .codin-site .executive-editor-row { display: flex; gap: .5rem 1rem; flex-wrap: wrap; align-items: center; width: 100%; }
 .codin-site .executive-editor-row label { width: min(100%, 22rem); }
 .codin-site :is(.executive-editor button,.executive-header a,.executive-site a,.executive-admin a,.executive-card a):focus-visible { outline: 3px solid currentColor; outline-offset: .2rem; }
+.codin-site .executive-image-field { display: grid; gap: .65rem; justify-items: start; width: 100%; }
+.codin-site .executive-image-field > img { width: 12rem; max-width: 100%; height: 7rem; object-fit: contain; object-position: left center; }
+.codin-site .executive-image-actions, .codin-site .executive-brand-color { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; }
+.codin-site .executive-image-actions .photo-upload,
+.codin-site :is(.executive-image-actions, .executive-brand-color, .executive-image-library) button {
+  display: inline-flex; width: auto; min-height: 2.65rem; align-items: center; gap: .4rem;
+  padding: .45rem .7rem; border: 1px solid var(--line); color: var(--ink); background: var(--paper); border-radius: .25rem;
+}
+.codin-site .executive-image-actions .photo-upload { position: relative; cursor: pointer; }
+.codin-site .executive-image-actions .photo-upload input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.codin-site .executive-image-actions .photo-upload:focus-within { outline: 3px solid currentColor; outline-offset: .15rem; }
+.codin-site .executive-image-actions .photo-upload [role="status"]:empty { display: none; }
+.codin-site .executive-brand-color label { width: auto; }
+.codin-site .executive-editor .executive-brand-color input[type="color"] { width: 4.5rem; height: 2.65rem; padding: .2rem; cursor: pointer; }
+.codin-site .executive-image-library { display: grid; gap: 1rem; }
+.codin-site .executive-image-library label { display: grid; gap: .35rem; }
+.codin-site .executive-image-library input { padding: .55rem; border: 1px solid var(--line); color: var(--ink); background: var(--paper); }
+.codin-site .executive-image-library ul { list-style: none; padding: 0; margin: 0; display: grid; gap: .75rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 8rem), 1fr)); }
+.codin-site .executive-image-library li button { display: grid; width: 100%; gap: .35rem; text-align: start; overflow-wrap: anywhere; }
+.codin-site .executive-image-library img { width: 100%; aspect-ratio: 4 / 3; object-fit: contain; }
+
+.codin-site .executive-cohort-overview, .codin-site .executive-readiness { min-width: 0; padding: 1rem; border: 1px solid var(--line); background: var(--paper); }
+.codin-site .executive-cohort-overview h3 { font: 400 1.55rem var(--font-serif); flex: 1; }
+.codin-site .executive-cohort-table { overflow-x: auto; margin-top: .8rem; }
+.codin-site .executive-cohort-table table { width: 100%; border-collapse: collapse; text-align: start; }
+.codin-site .executive-cohort-table :is(th,td) { text-align: start; padding: .7rem; vertical-align: top; border-bottom: 1px solid var(--line); }
+.codin-site .executive-cohort-table small { display: block; }
+.codin-site .executive-cohort-actions { display: flex; flex-wrap: wrap; gap: .4rem .75rem; }
+.codin-site .executive-cohort-actions a { text-decoration: underline; }
+.codin-site .executive-readiness ul { list-style: disc; padding-inline-start: 1.25rem; }
+.codin-site .executive-preview-banner { padding: .75rem clamp(1.25rem, 5vw, 5rem); background: #fff1ce; color: #382b11; }
+.codin-site .executive-preview-banner a { text-decoration: underline; margin-inline-start: .75rem; }
+.codin-site .executive-draft-tools { display: grid; justify-items: start; gap: .45rem; padding: .75rem; border: 1px solid var(--line); width: 100%; }
+.codin-site .executive-draft-tools button:not(.action) { text-decoration: underline; }
+.codin-site .executive-inline-preview { margin-top: 1rem; }
+.codin-site .executive-next-cohort { margin-top: 1.2rem; max-width: 38rem; padding: .9rem 1rem; border: 1px solid #ffffff80; }
+.codin-site .executive-next-cohort h2 { font-size: 1.4rem; margin: 0 0 .65rem; }
+.codin-site .executive-next-cohort dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: .6rem 1rem; margin: 0; }
+.codin-site .executive-next-cohort dt { font-size: .78rem; }
+.codin-site .executive-next-cohort dd { font-weight: 600; margin: 0; }
 @media (max-width: 760px) {
   .codin-site .executive-hero { grid-template-columns: 1fr; }
   .codin-site .executive-hero > img { min-height: 0; height: auto; aspect-ratio: 16 / 9; }

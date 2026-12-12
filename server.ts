@@ -5299,6 +5299,37 @@ async function startServer() {
     }
   });
 
+  // Only programme editors can browse publicly deliverable uploads.
+  app.get('/api/cloudinary/images', authMiddleware, requireAdmin, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
+    const key = process.env.CLOUDINARY_API_KEY;
+    const secret = process.env.CLOUDINARY_API_SECRET;
+    if (!cloudName || !key || !secret) {
+      return res.status(503).json({ error: 'The image library is not configured. You can still use an image link.' });
+    }
+    const url = new URL('https://api.cloudinary.com/v1_1/' + encodeURIComponent(cloudName) + '/resources/image/upload');
+    url.searchParams.set('max_results', '24');
+    if (typeof req.query.cursor === 'string' && req.query.cursor.length <= 2048) url.searchParams.set('next_cursor', req.query.cursor);
+    try {
+      const response = await fetch(url, {
+        headers: { Authorization: 'Basic ' + Buffer.from(key + ':' + secret).toString('base64') },
+        signal: AbortSignal.timeout(8000), redirect: 'error',
+      });
+      if (!response.ok) throw Error('Image library request failed');
+      const result = await response.json();
+      const images = (result.resources || []).flatMap((asset: any) => {
+        const delivery = 'https://res.cloudinary.com/' + cloudName + '/image/upload/';
+        if (typeof asset.secure_url !== 'string' || !asset.secure_url.startsWith(delivery) || typeof asset.public_id !== 'string') return [];
+        return [{ id: asset.asset_id || asset.public_id, name: asset.display_name || asset.public_id.split('/').at(-1),
+          url: asset.secure_url, thumbnail: delivery + 'c_fit,w_320,h_240,f_auto,q_auto/' + asset.secure_url.slice(delivery.length) }];
+      });
+      return res.json({ images, nextCursor: result.next_cursor || '' });
+    } catch {
+      return res.status(502).json({ error: 'The image library is temporarily unavailable.' });
+    }
+  });
+
   // Google Scholar Telemetry Endpoint
   app.get('/api/scholar/:slug', async (req, res) => {
     try {

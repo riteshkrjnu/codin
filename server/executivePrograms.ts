@@ -1,6 +1,6 @@
 import type { Router } from 'express';
 import mongoose from 'mongoose';
-import { cohortApplicationsOpen, cohortCourseSelection, isExecutiveCohortSlug, type ExecutiveCohort } from '../src/lib/executivePrograms';
+import { cohortApplicationsOpen, cohortCourseSelection, cohortReadiness, isExecutiveCohortSlug, type ExecutiveCohort } from '../src/lib/executivePrograms';
 import { dateBoundary } from '../src/lib/courseStatus';
 import { ContentError } from './content';
 
@@ -77,7 +77,7 @@ function cohortPatch(body: any) {
     title, description: text(body.description), status, startDate, endDate, courses,
     registrationState: body.registrationState === 'open' ? 'open' : 'closed',
     fee: number(body.fee), requiredCredits: number(body.requiredCredits), requiredCoursesCount: number(body.requiredCoursesCount, true),
-    details: { opens, closes, application, applicationUrl, location: text(body.location, 500), schedule: text(body.schedule), paymentInstructions: text(body.paymentInstructions) },
+    details: { opens, closes, application, applicationUrl, location: text(body.location, 500), deliveryFormat: text(body.deliveryFormat, 120), schedule: text(body.schedule), paymentInstructions: text(body.paymentInstructions) },
   };
 }
 
@@ -125,7 +125,7 @@ export function installExecutivePrograms(router: Router, auth: any, models: { Ce
       .select('title slug credits description').lean();
     return {
       ...pick(cohort, ['_id', '__v', 'slug', 'title', 'description', 'status', 'startDate', 'endDate', 'registrationState', 'fee', 'requiredCredits', 'requiredCoursesCount']),
-      ...pick(cohort.executiveCohort, ['location', 'schedule', 'application', 'applicationUrl', 'opens', 'closes', 'copiedFrom', 'paymentInstructions']),
+      ...pick(cohort.executiveCohort, ['location', 'deliveryFormat', 'schedule', 'application', 'applicationUrl', 'opens', 'closes', 'copiedFrom', 'paymentInstructions']),
       courses: cohort.courses.flatMap((link: any) => {
         const course = courses.find((item: any) => String(item._id) === link.courseId);
         return course ? [{ ...pick(course, ['title', 'slug', 'credits', 'description']), courseId: link.courseId, isOptional: link.isOptional }] : [];
@@ -140,7 +140,7 @@ export function installExecutivePrograms(router: Router, auth: any, models: { Ce
       ...pick(program, ['_id', '__v', 'slug', 'title', 'description', 'status']), ...program.executive,
       cohorts: await Promise.all(cohorts.map((cohort: any) => admin
         ? courseViews(cohort, admin)
-        : { ...pick(cohort, ['_id', 'slug', 'title', 'status', 'startDate', 'endDate', 'registrationState']), ...pick(cohort.executiveCohort, ['opens', 'closes']) })),
+        : { ...pick(cohort, ['_id', 'slug', 'title', 'status', 'startDate', 'endDate', 'registrationState', 'fee']), ...pick(cohort.executiveCohort, ['opens', 'closes', 'location', 'deliveryFormat']) })),
     };
   }
   function version(record: any, expected: number) {
@@ -149,17 +149,23 @@ export function installExecutivePrograms(router: Router, auth: any, models: { Ce
     return { _id: record._id, __v: expected };
   }
   async function linkCourses(cohort: any, links: any[], session: mongoose.ClientSession) {
+    let unpublishedCourses = 0;
     for (const link of links) {
       const course = await Course.findById(link.courseId).session(session);
       if (!course || course.deleted || (course.executiveCohortId && !course.executiveCohortId.equals(cohort._id))
         || (!course.executiveCohortId && (course.status !== 'Draft' || course.linkedCerts?.length || course.certIds?.length))) {
         fail(400, 'Choose a draft reserved for this cohort or create a new course.');
       }
+      if (['Draft', 'Trash', 'Archived', 'Closed'].includes(course.status) || ['draft', 'archived'].includes(course.publicationState)) unpublishedCourses++;
       if (!course.executiveCohortId) {
         if (await Registration.exists({ eventSlug: course.slug }).session(session)) fail(400, 'This course already has learners. Create a new course for the cohort.');
         course.executiveCohortId = cohort._id;
         await course.save({ session });
       }
+    }
+    if (cohort.status === 'Published' && cohort.registrationState === 'open') {
+      const issues = cohortReadiness({ ...cohort.toObject(), ...cohort.executiveCohort }, unpublishedCourses);
+      if (issues.length) fail(400, issues.join(' '));
     }
   }
   async function registration(req: any, res: any, managed: boolean) {
@@ -196,6 +202,17 @@ export function installExecutivePrograms(router: Router, auth: any, models: { Ce
   router.get(root + '/manage', auth, handle(async (req, res) => {
     const programs = await Certification.find({ executive: { $exists: true }, ...(editor(req.user) ? {} : { createdBy: req.user._id }) }).sort({ title: 1 }).lean();
     res.json({ programs: await Promise.all(programs.map((program: any) => programView(program, true))) });
+  }));
+  router.get(root + '/:program/preview', auth, handle(async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const parent = await findProgram(req.params.program, req.user);
+    const selected = typeof req.query.cohort === 'string' ? await findCohort(parent, req.query.cohort, true) : undefined;
+    const program = await programView(parent);
+    if (selected) {
+      const cohort = await courseViews(selected);
+      program.cohorts = [...program.cohorts.filter(item => item.slug !== cohort.slug), cohort];
+    }
+    res.json({ program });
   }));
   router.get(root + '/:program', handle(async (req, res) => {
     res.json({ program: await programView(await findProgram(req.params.program)) });

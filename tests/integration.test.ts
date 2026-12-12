@@ -178,6 +178,65 @@ test('HTTP content, access, revision, feed and session regression suite', {skip:
     const onlineEnrollment=await request('/enroll','POST',{courseSlug:'qa-phase-online',userId:String(admin)},studentToken);
     assert.equal(onlineEnrollment.status,200);assert.equal(onlineEnrollment.data.participant.email,'student@example.invalid','Enrollment uses the current session rather than a submitted user ID');
     assert.equal((await request('/enroll','POST',{courseSlug:'qa-phase-online'},'')).status,401);
+    const executiveRoot = '/executive-programs';
+    const programPayload = { title: 'Executive field methods', status: 'Draft', organiser: { name: 'Field Institute' }, partners: [{ name: 'CoDIN' }], featured: true };
+    assert.equal((await request(executiveRoot, 'POST', programPayload, studentToken)).status, 403);
+    const createdProgram = await request(executiveRoot, 'POST', programPayload);
+    assert.equal(createdProgram.status, 201, JSON.stringify(createdProgram.data));
+    const program = createdProgram.data.program;
+    const programUrl = executiveRoot + '/' + program.slug;
+    assert.equal((await request(programUrl, 'GET', undefined, '')).status, 404);
+    assert.equal((await request(programUrl, 'PUT', { ...programPayload, status: 'Published', __v: program.__v })).status, 200);
+    assert.equal((await request(programUrl, 'PUT', { ...programPayload, __v: program.__v })).status, 409);
+    assert.equal((await request('/certifications/' + program._id)).status, 404);
+
+    const executiveCourse = await db.collection('courses').insertOne({
+      slug: 'qa-executive-course', title: 'Field practicum', status: 'Draft', credits: 2,
+      modulesList: [{ _id: 'fieldwork', title: 'Fieldwork', materials: [
+        { _id: 'guide', title: 'Guide', type: 'text', text: 'Private learning guide' },
+        { _id: 'room', title: 'Live room', type: 'live_lecture', date: '2099-01-03' },
+      ] }],
+    });
+    const cohortPayload = {
+      title: 'First cohort', status: 'Published', startDate: '2099-01-03', endDate: '2099-01-10',
+      application: 'codin', registrationState: 'open', fee: 0, requiredCredits: 2, requiredCoursesCount: 1,
+      courses: [{ courseId: String(executiveCourse.insertedId), isOptional: false }],
+    };
+    const firstResult = await request(programUrl + '/cohorts', 'POST', cohortPayload);
+    assert.equal(firstResult.status, 201, JSON.stringify(firstResult.data));
+    const first = firstResult.data.cohort;
+    const firstUrl = programUrl + '/cohorts/' + first.slug;
+    const assignedCourse = (await request('/courses/qa-executive-course')).data.course;
+    const publishFirstCourse = await request('/courses/' + executiveCourse.insertedId, 'PUT', { status: 'Published', __v: assignedCourse.__v });
+    assert.equal(publishFirstCourse.status, 200, JSON.stringify(publishFirstCourse.data));
+    assert.equal((await request('/courses/qa-executive-course', 'GET', undefined, '')).status, 404);
+    assert.equal((await request('/enroll', 'POST', { slug: 'qa-executive-course' }, studentToken)).status, 403);
+    const submitted = await request(firstUrl + '/apply', 'POST', { optional: [] }, studentToken);
+    assert.equal(submitted.status, 200, JSON.stringify(submitted.data));
+    assert.equal(submitted.data.participant.admissionStatus, 'Pending');
+    assert.equal((await request('/courses/qa-executive-course/access', 'GET', undefined, studentToken)).data.hasAccess, false);
+    assert.equal((await request(firstUrl + '/participants', 'POST', { email: 'student@example.invalid' })).status, 200);
+    assert.equal((await request('/courses/qa-executive-course/access', 'GET', undefined, studentToken)).data.hasAccess, true);
+    assert.equal((await request('/courses/qa-executive-course', 'GET', undefined, studentToken)).data.course.modulesList[0].materials[0].text, 'Private learning guide');
+
+    const copyPayload = { ...cohortPayload, title: 'Second cohort', application: 'organiser', applicationUrl: 'https://example.org/apply', copiedFrom: first.slug };
+    const secondResult = await request(programUrl + '/cohorts', 'POST', copyPayload);
+    assert.equal(secondResult.status, 201, JSON.stringify(secondResult.data));
+    const second = secondResult.data.cohort;
+    const secondUrl = programUrl + '/cohorts/' + second.slug;
+    assert.equal(second.status, 'Draft');
+    assert.notEqual(second.courses[0].courseId, first.courses[0].courseId);
+    assert.equal((await request(programUrl + '/cohorts', 'POST', copyPayload)).data.cohort._id, second._id);
+    const copiedCourse = await db.collection('courses').findOne({ _id: new mongoose.Types.ObjectId(second.courses[0].courseId) });
+    assert.equal(copiedCourse?.modulesList[0].materials.length, 1);
+    assert.equal(await db.collection('registrations').countDocuments({ eventSlug: second.slug }), 0);
+    assert.equal((await request('/courses/' + copiedCourse?.slug + '/access', 'GET', undefined, studentToken)).data.hasAccess, false);
+    assert.equal((await request('/courses/' + copiedCourse?._id, 'PUT', { status: 'Published', __v: copiedCourse?.__v })).status, 200);
+    assert.equal((await request(secondUrl, 'PUT', { ...second, status: 'Published', registrationState: 'open' })).status, 200);
+    assert.equal((await request(secondUrl + '/apply', 'POST', {}, studentToken)).status, 403);
+    const addedParticipant = await request(secondUrl + '/participants', 'POST', { email: 'student@example.invalid' });
+    assert.equal(addedParticipant.status, 200, JSON.stringify(addedParticipant.data));
+    assert.equal((await request('/courses/' + copiedCourse?.slug + '/access', 'GET', undefined, studentToken)).data.hasAccess, true);
     await request('/logout','POST',{});assert.equal((await request('/session')).status,401);
     const expired=await request('/login','POST',{email:'qa@example.invalid',password:'qa-password'});token=expired.data.token;await db.collection('sessions').updateMany({},{ $set:{expiresAt:new Date(0)} });assert.equal((await request('/session')).status,401);
     // Briefly disconnect the app's DB via failpoint-free server shutdown is covered by separate readiness test.

@@ -53,7 +53,7 @@ export default function Profile() {
            setEnrolledCourseSlugs(enrollData.enrolledCourses);
          }
          if (coursesData.courses) {
-           setCourses(coursesData.courses);
+           setCourses([...coursesData.courses, ...(enrollData.executiveCourses || [])]);
          }
       } catch (err) {
          console.error(err);
@@ -428,7 +428,7 @@ export default function Profile() {
                               <span>Ready to resume</span>
                             </div>
                             <Link 
-                              to={`/academy/online/${course.slug}`}
+                              to={`/academy/online/${course.slug}${course.executiveCohortId ? '?learn=1&context=course' : ''}`}
                               className="h-10 px-4 bg-brand-acid border border-ink flex items-center justify-center gap-2 font-mono text-[10px] font-black uppercase tracking-widest hover:bg-ink hover:text-brand-acid transition-all"
                             >
                               Continue <ArrowRight className="w-3 h-3" />

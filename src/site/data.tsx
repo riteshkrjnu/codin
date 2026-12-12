@@ -10,8 +10,8 @@ export const projectStatus = getProjectStatus;
 export const statusMatches = (x:string, filter:string) => filter === 'All' || (filter === 'Active' ? ['Upcoming','Ongoing'].includes(x) : filter === 'Archived' ? ['Completed','Archived','Suspended'].includes(x) : x === filter);
 export const dateLabel = (value?:string) => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata',day:'numeric',month:'short',year:'numeric'}) : value || '';
 export const safeUrl = (value?:string) => value && /^(https?:\/\/|\/(?!\/)|mailto:|tel:)/i.test(value) ? value : '';
-const empty={projects:[],centres:[],courses:[],events:[],people:[],items:[],resources:[]} as Record<string,RecordData[]>;
-const endpoints={projects:'projects',centres:'centres',courses:'courses',events:'events',people:'people',items:'activity-feed',resources:'resources'};
+const empty={projects:[],centres:[],courses:[],events:[],people:[],items:[],resources:[],executivePrograms:[]} as Record<string,RecordData[]>;
+const endpoints={projects:'projects',centres:'centres',courses:'courses',events:'events',people:'people',items:'activity-feed',resources:'resources',executivePrograms:'lms/executive-programs'};
 const DataContext=createContext({data:empty,loading:true,errors:[] as string[],refresh:()=>{}});
 export function SiteDataProvider({children}:{children:ReactNode}){
  const now=useLifecycleNow();const {user}=useAuth();const [data,setData]=useState(empty),[loading,setLoading]=useState(true),[errors,setErrors]=useState<string[]>([]),[revision,setRevision]=useState(0);

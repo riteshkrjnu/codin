@@ -2,6 +2,8 @@ import ParticipationPhaseEditor from '../components/ParticipationPhaseEditor';
 import { validateParticipationPhases } from '../lib/participation';
 import { courseOverviewPages } from '../site/coursePresentation';
 import CourseOverviewEditor from '../components/CourseOverviewEditor';
+import ExecutiveProgramEditor from '../components/ExecutiveProgramEditor';
+import { executiveManage } from '../site/ExecutivePrograms';
 import React, { useState, useEffect } from "react";
 import { useAuth } from "../context/AuthContext";
 import { useNavigate, Link, useSearchParams } from "react-router-dom";
@@ -182,12 +184,14 @@ const handlePermissionChange = (
 };
 
 export default function AdminPanel() {
-  const { user } = useAuth();
+  const { user, restoringSession } = useAuth();
   const navigate = useNavigate();
   const [query] = useSearchParams();
   const [activeTab, setActiveTab] = useState<
     "users" | "courses" | "certifications"
-  >(()=>query.get("tab")==="courses"?"courses":"users");
+  >(()=>query.get("tab")==="courses"?"courses":query.get("tab")==="certifications"?"certifications":"users");
+  const [openedCourse, setOpenedCourse] = useState('');
+  const executive = query.get('kind') === 'executive';
   const [users, setUsers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [courses, setCourses] = useState<any[]>([]);
@@ -276,7 +280,7 @@ export default function AdminPanel() {
 
   useEffect(() => {
     if (!user) {
-      navigate("/");
+      if (!restoringSession) navigate("/");
       return;
     }
 
@@ -307,7 +311,7 @@ export default function AdminPanel() {
     fetchCourses();
     fetchCertifications();
     fetchEnrollments();
-  }, [user, navigate]);
+  }, [user, navigate, restoringSession]);
 
   const fetchCertifications = async () => {
     setCertLoading(true);
@@ -799,6 +803,25 @@ export default function AdminPanel() {
     });
     setShowCourseForm(true);
   };
+
+  useEffect(() => {
+    const tab = query.get('tab');
+    if (tab === 'courses' || tab === 'certifications') setActiveTab(tab);
+    if (tab === 'courses' && query.get('new') === '1') setShowCourseForm(true);
+  }, [query]);
+
+  useEffect(() => {
+    const refresh = () => { if (user?.token) fetchCourses(); };
+    window.addEventListener('codin-content-updated', refresh);
+    return () => window.removeEventListener('codin-content-updated', refresh);
+  }, [user?.token]);
+
+  useEffect(() => {
+    const id = query.get('edit');
+    if (query.get('tab') !== 'courses' || !id || openedCourse === id) return;
+    const course = courses.find(item => item._id === id);
+    if (course) { setActiveTab('courses'); setOpenedCourse(id); startEditingCourse(course); }
+  }, [query, courses, openedCourse]);
 
   const fetchUsers = async () => {
     setLoading(true);
@@ -2615,7 +2638,12 @@ export default function AdminPanel() {
             </div>
           )}
 
-          {activeTab === "certifications" && (
+          {activeTab === 'certifications' && <nav className="executive-editor-row" aria-label="Certification types">
+            <Link to="/admin?tab=certifications" aria-current={!executive?'page':undefined}>Regular certifications</Link>
+            <Link to={executiveManage} aria-current={executive?'page':undefined}>Executive Development Programs</Link>
+          </nav>}
+          {activeTab === 'certifications' && executive && user?.token && <ExecutiveProgramEditor token={user.token} courses={courses}/>}
+          {activeTab === "certifications" && !executive && (
             <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
               <div className="flex justify-between items-center mb-6">
                 <h2 className="text-2xl font-serif font-black">

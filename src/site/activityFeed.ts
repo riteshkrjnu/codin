@@ -1,12 +1,19 @@
 import { resolveConnections } from '../features/writing/connections';
 import type { RecordData } from './data';
 import { getEffectiveStatus } from '../lib/courseStatus';
+import { cohortPath } from '../lib/executivePrograms';
 import { normalizePublications } from '../features/publications/publications';
 
 /** Activities describe things happening around a project, rather than repeating its directory card. */
 export function buildActivities(data: Record<string,RecordData[]>, courseLink: (record:RecordData)=>string) {
   const entries: RecordData[]=[];
   for(const course of data.courses)entries.push({...course,activityKey:`course:${course.slug}`,sourceId:course.slug,activityKind:'course',area:'w2m',status:getEffectiveStatus(course),date:course.startDate||course.updatedAt,sourceDate:course.startDate,link:courseLink(course)});
+  for (const program of data.executivePrograms || []) for (const cohort of program.cohorts || []) {
+    if (!cohort.startDate || cohort.status === 'Draft') continue;
+    entries.push({ ...cohort, title: program.title + ' · ' + cohort.title, description: program.description, image: program.image,
+      activityKey: 'executive:' + cohort.slug, sourceId: cohort.slug, activityKind: 'course', area: 'w2m',
+      status: getEffectiveStatus(cohort), date: cohort.startDate, sourceDate: cohort.startDate, link: cohortPath(program.slug, cohort.slug) });
+  }
   for(const event of data.events) {
     if(event.isCourse&&data.courses.some(c=>c.slug===event.slug))continue;
     entries.push({...event,activityKey:`event:${event.slug}`,sourceId:event.slug,activityKind:'event',area:'events',status:getEffectiveStatus(event),date:event.startDate||event.updatedAt,sourceDate:event.startDate,link:`/events/${encodeURIComponent(event.slug)}${event.isCourse?'?isCourse=true':''}`});

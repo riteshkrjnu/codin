@@ -1,12 +1,15 @@
 import express from 'express';
 import mongoose from 'mongoose';
+export function courseStaff(user: any, course: any) {
+ return !!user && (['admin','superadmin'].includes(user.role) || String(course.createdBy) === String(user._id)
+  || [...(course.instructors || []), ...(course.tas || [])].some((member: any) => String(member.user) === String(user._id)));
+}
 export function installLearning(router:express.Router,auth:any){
  const handle=(fn:any)=>async(req:any,res:any)=>{try{await fn(req,res);}catch{res.status(503).json({error:'Learning notes are temporarily unavailable. Your changes have not been saved.'});}};
  async function access(req:any){
   const course:any=await mongoose.model('Course').findOne({slug:req.params.slug,deleted:{$ne:true}}).lean()||await mongoose.model('Event').findOne({slug:req.params.slug,deleted:{$ne:true}}).lean();
-  if(!course)return null;const u=req.user;
-  const staff=['admin','superadmin'].includes(u.role)||String(course.createdBy)===String(u._id)||[...(course.instructors||[]),...(course.tas||[])].some((m:any)=>String(m.user)===String(u._id));
-  if(!staff&&!await mongoose.model('Registration').exists({eventSlug:course.slug,email:{$in:u.emails?.length?u.emails:[u.email]},admissionStatus:'Confirmed',paymentStatus:'Confirmed'}))return null;
+  if(!course)return null;
+  if(!courseStaff(req.user,course)&&!req.res?.locals.enrolled?.has(course.slug))return null;
   return course;
  }
  const collection=()=>mongoose.connection.collection('learningProgress');

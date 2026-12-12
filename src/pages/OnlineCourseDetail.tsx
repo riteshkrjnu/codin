@@ -5,6 +5,7 @@ import ParticipationActions from '../site/layout/ParticipationActions';
 import { learningHref } from '../site/layout/learningAccess';
 import { useLearningAccess } from '../site/useLearningAccess';
 import { courseOverviewPages, isResidentialCourse } from '../site/coursePresentation';
+import { cohortPath, executiveDirectory } from '../lib/executivePrograms';
 import { useSiteData } from '../site/data';
 import RecordContent from '../site/layout/RecordContent';
 import RecordExperience from '../site/layout/RecordExperience';
@@ -1802,8 +1803,12 @@ export default function OnlineCourseDetail() {
   const publicOverview=courseOverviewPages(course).find(s=>s.type==='course_overview');
   const courseSections = [{slug:'overview',title:publicOverview?.title||'Course overview',type:'course_overview',content:publicOverview?.content,preview:course.description},{slug:'registration',title:'Registration',type:'registration'}, ...(course.subPages || []).filter((s: any) => s.type !== 'registration' && s.type !== 'course_overview').map((s: any) => ({...s, slug: s.slug === 'overview' ? 'course-overview' : s.slug}))];
 const registrationWindow=registrationAvailability(course,myStatus?.accepted?myStatus.participant:undefined,now);
+const executiveProgram = siteData.executivePrograms?.find(program => program.cohorts?.some((cohort: any) => cohort._id === course.executiveCohortId));
+const executiveCohort = executiveProgram?.cohorts.find((cohort: any) => cohort._id === course.executiveCohortId);
+const executiveBack = executiveProgram && executiveCohort ? cohortPath(executiveProgram.slug, executiveCohort.slug) : executiveDirectory;
 const participationActions=eventParticipationActions({record:course,status:getEffectiveStatus(course,now),registration:myStatus,materialsAccess:hasAccess,now,online:true,materialsLabel:eventContext?'Access Materials':'Open LMS'});
 const renderParticipationActions=(inline=false)=>{
+  if(course.executiveCohortId && !hasAccess) return <Link className="action" to={executiveBack}>Cohort admissions ↗</Link>;
   const query=new URLSearchParams(searchParams);query.set('section','registration');if(query.has('tab'))query.set('tab','registration');
   return <ParticipationActions actions={participationActions} registrationHref={`?${query}`} materialsHref={learningHref(course.slug,eventContext?'event':'course',origin||undefined)} onRegister={inline&&!myStatus?.accepted?handleEnrollClick:undefined} enrolling={loading}/>;
 };
@@ -2184,11 +2189,11 @@ return (
     <div className="pt-32 pb-24 grid-structure min-h-screen">
       <div className="max-w-[1600px] mx-auto px-6 lg:px-12">
         <Link
-          to={eventContext?`/events/${slug}${origin?`?from=${encodeURIComponent(origin)}`:""}`:isResidentialCourse(course)?`/events/${slug}?isCourse=true&from=${origin||"academy"}`:"/academy/online"}
+          to={course.executiveCohortId?executiveBack:eventContext?`/events/${slug}${origin?`?from=${encodeURIComponent(origin)}`:""}`:isResidentialCourse(course)?`/events/${slug}?isCourse=true&from=${origin||"academy"}`:"/academy/online"}
           className="inline-flex items-center gap-2 font-mono text-[10px] font-black uppercase tracking-[0.3em] mb-12 hover:text-brand-blue transition-colors group"
         >
           <ArrowLeft className="w-4 h-4 group-hover:-translate-x-1 transition-transform" />
-          {eventContext?"Back to event":isResidentialCourse(course)?"Back to course":"Online Academy"}
+          {course.executiveCohortId?"Executive Development Programs":eventContext?"Back to event":isResidentialCourse(course)?"Back to course":"Online Academy"}
         </Link>
         {isInstructorOrTA && !hasAccess && (
           <div className="mb-8 p-4 border border-brand-orange bg-brand-orange/10 text-brand-orange font-mono text-xs font-bold uppercase tracking-widest flex items-center gap-4">

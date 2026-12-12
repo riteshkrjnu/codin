@@ -15,6 +15,7 @@ interface AuthUser {
 
 interface AuthContextType {
   user: AuthUser | null;
+  restoringSession: boolean;
   login: (token: string, email: string, name?: string, role?: string, emails?: string[]) => void;
   logout: () => void;
   showModal: boolean;
@@ -26,22 +27,26 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [showModal, setShowModal] = useState(false);
+  const [restoringSession, setRestoringSession] = useState(() => !!localStorage.getItem('lms_user'));
 
   useEffect(() => {
     const storedUser = localStorage.getItem('lms_user');
     if (storedUser) {
       try {
         const saved = JSON.parse(storedUser);
-        if (!/^[a-f0-9]{64}$/.test(saved.token || '')) { localStorage.removeItem('lms_user'); return; }
+        if (!/^[a-f0-9]{64}$/.test(saved.token || '')) { localStorage.removeItem('lms_user'); setRestoringSession(false); return; }
         fetch('/api/lms/session', { headers: { Authorization: `Bearer ${saved.token}` } }).then(async response => {
           if (!response.ok) { if (response.status === 401) localStorage.removeItem('lms_user'); return; }
           const identity = await response.json();
           const current = { ...saved, ...identity }; setUser(current); localStorage.setItem('lms_user', JSON.stringify(current));
-        }).catch(() => {});
+        }).catch(() => {}).finally(() => setRestoringSession(false));
       } catch (e) {
         console.error('Failed to parse lms_user from localStorage', e);
         localStorage.removeItem('lms_user');
+        setRestoringSession(false);
       }
+    } else {
+      setRestoringSession(false);
     }
   }, []);
 
@@ -59,7 +64,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, login, logout, showModal, setShowModal }}>
+    <AuthContext.Provider value={{ user, restoringSession, login, logout, showModal, setShowModal }}>
       {children}
     </AuthContext.Provider>
   );

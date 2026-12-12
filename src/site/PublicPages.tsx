@@ -1,4 +1,5 @@
 import ArticleConnections from '../features/writing/ArticleConnections';
+import { ExecutiveSpotlight } from './ExecutivePrograms';
 import { ArticleBlocks } from '../features/writing/Blocks';
 import { affiliations, peopleAffiliation } from './peopleAffiliation';
 import RecordExperience from './layout/RecordExperience';
@@ -37,6 +38,7 @@ export function Catalogue({kind,controls}:{controls?:CatalogueControls;kind:'aca
  const [eyebrow,title,intro]=titles[kind];
  return <State>{controls?.toolbar}{!controls&&<ManageLink to={kind==='resources'?'/admin/resources':kind==='centres'?'/admin':undefined} label={academy?'Add or manage programmes':kind==='resources'?'Manage resources':'Manage this section'}/>}
 {kind==='academy'?<section className="academy-hero"><div><p className="eyebrow">{eyebrow}</p><h1>{title}</h1><p>{intro}</p><a className="action" href="#programmes">Find a learning space ↓</a><Link className="quiet-link" to="/academy/custom">Learning for your team →</Link></div><div className="academy-feature"><div className="academy-art"><span>Words</span><span>Worlds</span><span>Models</span></div><div><span className="eyebrow">W2M Academy</span><h2>Learning begins<br/>with listening.</h2><p>{academyInfo.tagline}</p></div></div></section>:<Heading eyebrow={String(eyebrow)} title={title} intro={intro}/>}
+ {kind==='academy'&&<ExecutiveSpotlight academy/>}
  <section className="page-section compact-top" id="programmes">
  {kind==='academy'&&<SectionTitle eyebrow="Make room to learn" title="Choose your way in."/>}
  <div className="catalogue-tools"><label className="search-control"><span>{kind==='resources'?'Find a resource':'Find in this section'}</span><input type="search" value={search} onChange={e=>setSearch(e.target.value)} placeholder={kind==='people'?'Search people':'Search by title or topic'}/></label>

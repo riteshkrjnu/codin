@@ -1,6 +1,8 @@
 import ResidentialCourseRedirect from './site/layout/ResidentialCourseRedirect';
 import { Suspense, lazy, useEffect } from 'react';
-import { BrowserRouter, Routes, Route, Link } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Link, useLocation } from 'react-router-dom';
+import { executiveDirectory } from './lib/executivePrograms';
+import ExecutiveDetail, { ExecutiveDirectory } from './site/ExecutivePrograms';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import AuthModal from './components/AuthModal';
@@ -39,7 +41,7 @@ const AdminPanel=lazy(()=>import('./pages/AdminPanel'));
 const EditorialDashboard=lazy(()=>import('./pages/EditorialDashboard'));
 const CertificationDetail=lazy(()=>import('./pages/CertificationDetail'));
 const HomeBulletins=lazy(()=>import('./components/HomeBulletins'));
-function Shell(){useEffect(()=>{document.body.classList.add('codin-site');return()=>document.body.classList.remove('codin-site');},[]);return <div className="combined explorer live-site"><ScrollToTop/><Navbar/><AuthModal/><SaveConflictNotice/><main id="main-content" tabIndex={-1}><ConnectedWorkspace><Suspense fallback={<p className="loading-state" role="status">Loading…</p>}><Routes>
+function Shell(){const executivePage=useLocation().pathname.startsWith(executiveDirectory+'/');useEffect(()=>{document.body.classList.add('codin-site');return()=>document.body.classList.remove('codin-site');},[]);return <div className="combined explorer live-site"><ScrollToTop/>{executivePage?<a className="site-skip" href="#main-content">Skip to content</a>:<Navbar/>}<AuthModal/><SaveConflictNotice/><main id="main-content" tabIndex={-1}><ConnectedWorkspace><Suspense fallback={<p className="loading-state" role="status">Loading…</p>}><Routes>
 <Route path="/" element={<Home/>}/>
 <Route path="/projects" element={<PageLayout><Projects/></PageLayout>}/>
 <Route path="/projects/:slug" element={<PageLayout><ProjectDetail/></PageLayout>}/>
@@ -48,6 +50,9 @@ function Shell(){useEffect(()=>{document.body.classList.add('codin-site');return
 <Route path="/events" element={<PageLayout><Events/></PageLayout>}/>
 <Route path="/events/:slug" element={<PageLayout><EventDetail/></PageLayout>}/>
 <Route path="/academy" element={<PublicCatalogue kind="academy"/>}/>
+<Route path={executiveDirectory} element={<ExecutiveDirectory/>}/>
+<Route path={executiveDirectory+'/:program'} element={<ExecutiveDetail/>}/>
+<Route path={executiveDirectory+'/:program/cohorts/:cohort'} element={<ExecutiveDetail/>}/>
 <Route path="/academy/online" element={<PageLayout><OnlineCourses/></PageLayout>}/>
 <Route path="/academy/residential" element={<PageLayout><ResidentialCourses/></PageLayout>}/>
 <Route path="/academy/online/:slug" element={<PageLayout><OnlineCourseDetail/></PageLayout>}/>
@@ -66,5 +71,5 @@ function Shell(){useEffect(()=>{document.body.classList.add('codin-site');return
 <Route path="/writing" element={<ResourceEditor/>}/>
 <Route path="/admin/announcements" element={<PageLayout><HomeBulletins/></PageLayout>}/><Route path="/admin/resources" element={<ResourceEditor/>}/>
 <Route path="*" element={<section className="page-heading"><div><p className="eyebrow">CoDIN</p><h1>This page could not be found.</h1><Link to="/">Return to CoDIN →</Link></div></section>}/>
-</Routes></Suspense></ConnectedWorkspace></main><Footer/></div>;}
+</Routes></Suspense></ConnectedWorkspace></main>{!executivePage&&<Footer/>}</div>;}
 export default function App(){return <AuthProvider><BrowserRouter><LifecycleClock><SiteDataProvider><Shell/></SiteDataProvider></LifecycleClock></BrowserRouter></AuthProvider>;}

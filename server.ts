@@ -1,5 +1,7 @@
 import { registrationAvailability, validateParticipationPhases } from './src/lib/participation';
 import { installLearning } from './server/learning';
+import { enrolledLearningSlugs, installExecutivePrograms } from './server/executivePrograms';
+import { isExecutiveCohortSlug } from './src/lib/executivePrograms';
 import { getProjectStatus } from './src/lib/courseStatus';
 import { installResources } from './server/resources';
 import { hostingConfig } from './server/config';
@@ -10,6 +12,8 @@ import express from 'express';
 import { databaseConfig, outboundEnabled } from './server/config';
 import { issueSession, sessionUser, revokeSession } from './server/sessions';
 import { installReliability } from './server/reliability';
+import { metadataPatch } from './server/content';
+import { courseStaff } from './server/learning';
 import { getEffectiveStatus, isNoticeVisible } from './src/lib/courseStatus';
 import * as cheerio from 'cheerio';
 import path from 'path';
@@ -334,7 +338,11 @@ const enrollmentSchema = new mongoose.Schema({
   enrolledAt: { type: Date, default: Date.now },
 });
 
+const regularCertificationFields = new Set(['title', 'description', 'level', 'courses', 'publicationState', 'lifecycle', 'registrationState', 'status', 'startDate', 'endDate', 'fee', 'requiredCredits', 'requiredCoursesCount', 'bulkDiscountType', 'bulkDiscountValue']);
 const certificationSchema = new mongoose.Schema({
+  executive: { type: mongoose.Schema.Types.Mixed },
+  executiveCohort: { type: mongoose.Schema.Types.Mixed },
+  slug: { type: String },
   title: { type: String, required: true },
   description: { type: String },
   level: { type: String, enum: ['Certificate', 'Diploma'], default: 'Certificate' },
@@ -356,6 +364,9 @@ const certificationSchema = new mongoose.Schema({
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }
 }, { timestamps: true });
+
+certificationSchema.index({ slug: 1 }, { unique: true, sparse: true });
+certificationSchema.index({ 'executiveCohort.programId': 1 });
 
 const materialSchema = new mongoose.Schema({
   _id: { type: String },
@@ -381,6 +392,7 @@ const moduleSchema = new mongoose.Schema({
 });
 
 const courseSchema = new mongoose.Schema({
+  executiveCohortId: { type: mongoose.Schema.Types.ObjectId, ref: 'Certification', index: true },
   title: { type: String, required: true },
   courseCode: { type: String, default: '' },
   slug: { type: String, required: true, unique: true },
@@ -535,6 +547,7 @@ const eventSchema = new mongoose.Schema({
 
 const registrationSchema = new mongoose.Schema({
   eventSlug: { type: String, required: true },
+  executiveCourses: { type: [mongoose.Schema.Types.ObjectId], default: undefined },
   email: { type: String, required: true },
   name: { type: String },
   affiliation: { type: String },
@@ -545,6 +558,8 @@ const registrationSchema = new mongoose.Schema({
   paymentDeadline: { type: String },
   isPublished: { type: Boolean, default: false }
 }, { timestamps: true });
+
+registrationSchema.index({ eventSlug: 1, email: 1 }, { unique: true, partialFilterExpression: { executiveCourses: { $exists: true } } });
 
 const EventModel = mongoose.model('Event', eventSchema);
 const Registration = mongoose.model('Registration', registrationSchema);
@@ -1206,19 +1221,19 @@ async function startServer() {
     const user = (req as any).user;
     res.json({ id: String(user._id), email: user.email, name: user.name, role: user.role, emails: user.emails });
   });
+  const executiveRouter = express.Router();
+  installExecutivePrograms(executiveRouter, authMiddleware, { Certification, Course, Registration });
+  apiRouter.use(executiveRouter);
   const protectedContentRouter = express.Router();
-  installReliability(protectedContentRouter, authMiddleware, { Course, EventModel, Announcement, W2MNotification }, async (oldRecord: any, updated: any, model: any) => {
+  installReliability(protectedContentRouter, authMiddleware, { Course, Certification, EventModel, Announcement, W2MNotification }, async (oldRecord: any, updated: any, model: any) => {
     if (model === Course) await syncCourseParticipation(oldRecord.instructors || [], oldRecord.tas || [], updated.instructors || [], updated.tas || [], updated.title, updated.slug, updated.duration);
     await syncEventParticipation(extractEventParticipants(oldRecord), extractEventParticipants(updated), updated.title, updated.slug, updated.location || 'Online', updated.dates || 'TBD');
   });
   apiRouter.use(async (req, res, next) => {
     try {
     const user = (req as any).user;
-    let enrolled = new Set<string>();
-    if (user) {
-      const registrations = await Registration.find({ email: { $in: user.emails?.length ? user.emails : [user.email] }, admissionStatus: 'Confirmed', paymentStatus: 'Confirmed' }).select('eventSlug').lean();
-      enrolled = new Set(registrations.map(r => r.eventSlug));
-    }
+    const enrolled = user ? await enrolledLearningSlugs(user, Registration, Course) : new Set<string>();
+    res.locals.enrolled = enrolled;
     const original = res.json.bind(res);
     res.json = ((body: any) => {
       const visit = (value: any): any => {
@@ -1263,6 +1278,16 @@ async function startServer() {
       const record: any = await Course.findOne({ slug: match[1] }).lean() || await EventModel.findOne({ slug: match[1] }).lean();
       const assigned = record && (String(record.createdBy) === String(user._id) || [...(record.instructors || []), ...(record.tas || [])].some((m: any) => String(m.user) === String(user._id) && m.permissions?.includes('manage_users')));
       if (!assigned) return res.status(403).json({ error: 'Participant management permission required' });
+      next();
+    } catch { res.status(503).json({ error: 'Database unavailable' }); }
+  });
+  apiRouter.use(async (req, res, next) => {
+    const event = /^\/events\/([^/]+)(?:\/|$)/.exec(req.path);
+    if (!event || !usePersistentStorage) return next();
+    try {
+      if (isExecutiveCohortSlug(event[1]) || await Course.exists({ slug: event[1], executiveCohortId: { $exists: true } })) {
+        return res.status(404).json({ error: 'Use the executive program cohort page for participation.' });
+      }
       next();
     } catch { res.status(503).json({ error: 'Database unavailable' }); }
   });
@@ -1977,6 +2002,7 @@ async function startServer() {
       }
 
       if(!foundCourse)return res.status(404).json({error:'Course or event not found'});
+      if(foundCourse.executiveCohortId)return res.status(403).json({error:'Apply through the executive program cohort page.'});
       const existingParticipant=usePersistentStorage?await Registration.findOne({eventSlug:courseSlug,email:userDoc.email}).lean():inMemoryRegistrations.find(p=>p.eventSlug===courseSlug&&p.email===userDoc.email);
       if(existingParticipant?.paymentStatus==='Confirmed'&&existingParticipant?.admissionStatus==='Confirmed')return res.json({success:true,participant:existingParticipant});
       const enrollmentGate=registrationAvailability(foundCourse,existingParticipant);
@@ -2057,8 +2083,9 @@ async function startServer() {
       }
 
       if (usePersistentStorage) {
-        const regs = await Registration.find({ email });
-        return res.json({ enrolledCourses: regs.map(e => e.eventSlug) });
+        const regs = await Registration.find({ email, executiveCourses: { $exists: false } }).select('eventSlug');
+        const executiveCourses = await Course.find({ slug: { $in: [...res.locals.enrolled] }, executiveCohortId: { $exists: true }, deleted: { $ne: true } }).select('slug title description type status startDate endDate duration modules credits executiveCohortId');
+        return res.json({ enrolledCourses: [...new Set([...regs.map(e => e.eventSlug), ...res.locals.enrolled])], executiveCourses });
       } else {
         const regs = inMemoryRegistrations.filter(e => e.email === email);
         return res.json({ enrolledCourses: regs.map(e => e.eventSlug) });
@@ -2113,7 +2140,7 @@ async function startServer() {
   apiRouter.get('/certifications', async (req, res) => {
     try {
       if (usePersistentStorage) {
-        const certs = await Certification.find({ status: { $ne: 'Draft' } });
+        const certs = await Certification.find({ status: { $ne: 'Draft' }, executive: { $exists: false }, executiveCohort: { $exists: false } });
         return res.json({ certifications: certs });
       } else {
         const certs = inMemoryCertifications.filter(c => c.status !== 'Draft');
@@ -2126,7 +2153,7 @@ async function startServer() {
 
   apiRouter.post('/certifications', authMiddleware, async (req, res) => {
     try {
-      const certData = req.body;
+      const certData = metadataPatch(req.body, regularCertificationFields);
       // @ts-ignore
       certData.createdBy = req.user._id;
       // @ts-ignore
@@ -2168,14 +2195,14 @@ async function startServer() {
   apiRouter.put('/certifications/:id', authMiddleware, async (req, res) => {
     try {
       const { id } = req.params;
-      const certData = req.body;
+      const certData = metadataPatch(req.body, regularCertificationFields);
       
       // @ts-ignore
       const user = req.user;
       const isSuperadmin = user.role === 'superadmin';
 
       if (usePersistentStorage) {
-        const existingCert = await Certification.findById(id);
+        const existingCert = await Certification.findOne({ _id: id, executive: { $exists: false }, executiveCohort: { $exists: false } });
         if (!existingCert) return res.status(404).json({ error: 'Certification not found' });
         
         if (existingCert.createdBy?.toString() !== user._id.toString()) {
@@ -2232,7 +2259,7 @@ async function startServer() {
   apiRouter.get('/courses', async (req, res) => {
     try {
       if (usePersistentStorage) {
-        const courses = await Course.find({ status: { $ne: 'Draft' }, deleted: { $ne: true } });
+        const courses = await Course.find({ status: { $ne: 'Draft' }, deleted: { $ne: true }, executiveCohortId: { $exists: false } });
         return res.json({ courses });
       } else {
         const courses = inMemoryCourses.filter(c => c.status !== 'Draft' && !c.deleted);
@@ -2247,7 +2274,7 @@ async function startServer() {
     try {
       const { id } = req.params;
       if (usePersistentStorage) {
-        const cert = await Certification.findById(id);
+        const cert = await Certification.findOne({ _id: id, executive: { $exists: false }, executiveCohort: { $exists: false } });
         if (!cert) return res.status(404).json({ error: 'Certification not found' });
         return res.json({ certification: cert });
       } else {
@@ -2263,7 +2290,7 @@ async function startServer() {
   apiRouter.get('/admin/certifications', authMiddleware, async (req, res) => {
     try {
       if (usePersistentStorage) {
-         const certs = await Certification.find();
+         const certs = await Certification.find({ executive: { $exists: false }, executiveCohort: { $exists: false } });
          return res.json({ certifications: certs });
       } else {
          return res.json({ certifications: inMemoryCertifications });
@@ -2339,6 +2366,9 @@ async function startServer() {
         return res.status(404).json({ error: 'Course or Event not found' });
       }
 
+      if (course.executiveCohortId && !res.locals.enrolled.has(course.slug) && !courseStaff(user, course)) {
+        return res.status(404).json({ error: 'Course not found' });
+      }
       const status = course.status || 'Draft';
       if (status === 'Draft' && !isPrivileged) {
         if (!user) {
@@ -2719,7 +2749,7 @@ async function startServer() {
         return res.status(403).json({ error: 'Forbidden: Admin access required to create courses' });
       }
 
-      const courseData = req.body;
+      const { executiveCohortId, ...courseData } = req.body;
       courseData.registrationState ??= 'closed';
       
       // Auto-generate slug if not provided
@@ -3347,6 +3377,7 @@ async function startServer() {
         const eventsList = await EventModel.find(eventQuery);
 
         const courseQuery: any = {
+          executiveCohortId: { $exists: false },
           type: { $in: ['W2M Residential Course', 'Residential Course', 'Residential'] }
         };
         if (!showAllPrivileged) {
@@ -5920,6 +5951,9 @@ async function startServer() {
       const isInstructor = courseDoc?.instructors?.some((i: any) => i && i.user?.toString() === user._id.toString());
       const isTa = courseDoc?.tas?.some((t: any) => t && t.user?.toString() === user._id.toString());
       const isTeacher = isPrivileged || isInstructor || isTa;
+      if (courseDoc?.executiveCohortId && !courseStaff(user, courseDoc) && !res.locals.enrolled.has(courseSlug)) {
+        return res.status(403).json({ error: 'Course access is required' });
+      }
 
       const assignmentsWithSubmissions = await Promise.all(assignments.map(async (assignment: any) => {
         let submission = null;
@@ -6212,6 +6246,12 @@ async function startServer() {
       }
       if (!assignment) return res.status(404).json({ error: 'Assignment not found' });
 
+      if (usePersistentStorage) {
+        const course = await Course.findOne({ slug: assignment.courseSlug, executiveCohortId: { $exists: true } }).lean();
+        if (course && !courseStaff(user, course) && !res.locals.enrolled.has(assignment.courseSlug)) {
+          return res.status(403).json({ error: 'Course access is required' });
+        }
+      }
       let existingSub = null;
       if (usePersistentStorage) {
         existingSub = await AssignmentSubmission.findOne({ assignmentId: id, studentId: user._id });
@@ -6835,6 +6875,16 @@ async function startServer() {
   }
 
   // Glossary management endpoints
+  apiRouter.use('/courses/:slug/glossary', authMiddleware, async (req, res, next) => {
+    try {
+      const { slug } = req.params;
+      const course = await Course.findOne({ slug, executiveCohortId: { $exists: true } }).lean();
+      if (course && !courseStaff((req as any).user, course) && !res.locals.enrolled.has(slug)) {
+        return res.status(403).json({ error: 'Course access is required' });
+      }
+      next();
+    } catch { res.status(503).json({ error: 'Database unavailable' }); }
+  });
   apiRouter.get('/courses/:slug/glossary', authMiddleware, async (req, res) => {
     try {
       const { slug } = req.params;

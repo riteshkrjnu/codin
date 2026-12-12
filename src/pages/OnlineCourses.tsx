@@ -85,7 +85,7 @@ export default function OnlineCourses() {
   // Instructors/TAs see their drafts + all published.
   // Students see only published.
   const allowedCourses = courses.filter(c => 
-     !c.deleted && 
+     !c.deleted && !c.executiveCohortId &&
      c.type !== 'W2M Residential Course' && 
      c.type !== 'Residential Course' && 
      c.type !== 'Residential' && (

@@ -2,6 +2,7 @@ import express from 'express';
 import mongoose from 'mongoose';
 import { applyModuleOperations, ContentError, metadataPatch, mergeLegacyModules } from './content';
 import { dateBoundary, getEffectiveStatus, getProjectStatus, isNoticeVisible } from '../src/lib/courseStatus';
+import { cohortPath } from '../src/lib/executivePrograms';
 const metadataFields = new Set(['title','courseCode','slug','description','type','credits','fee','completedFee','duration','startDate','endDate','status','publicationState','lifecycle','registrationState','deleted','outline','hasMicrocert','microcertFee','certIds','linkedCerts','prerequisites','prerequisiteDiscounts','instructors','tas','dates','location','longDescription','image','associatedCentres','associatedPeople','associatedProjects','collaborators','sponsors','schedule','subPages','supportOfficeText','supportOfficeEmail','iteration','tagline','highlights','materials','curriculum','youtubeDesignatedChannel','presenters']);
 const materialPermissions = ['edit_course_details','materials_add','materials_delete','classes_add','classes_delete'];
 export function mayEdit(user: any, record: any, materials = false) {
@@ -39,18 +40,26 @@ export function installReliability(router: express.Router, auth: any, models: an
     }
   };
   router.get('/impact', route(async (_req: any, res: any) => {
-    const [projects, courses, events] = await Promise.all([mongoose.model('Project').countDocuments({ deleted: { $ne: true }, status: { $nin: ['Draft','Trash'] } }), models.Course.find({ deleted: { $ne: true }, status: { $ne: 'Draft' } }).lean(), models.EventModel.find({ deleted: { $ne: true }, status: { $ne: 'Draft' } }).lean()]);
+    const [projects, courses, events] = await Promise.all([mongoose.model('Project').countDocuments({ deleted: { $ne: true }, status: { $nin: ['Draft','Trash'] } }), models.Course.find({ deleted: { $ne: true }, status: { $ne: 'Draft' }, executiveCohortId: { $exists: false } }).lean(), models.EventModel.find({ deleted: { $ne: true }, status: { $ne: 'Draft' } }).lean()]);
     const activity = new Map([...events, ...courses].map((x: any)=>[x.slug,x]));
     res.json({ projects, programmes: courses.length, completedActivities: [...activity.values()].filter(x=>getEffectiveStatus(x)==='Completed').length, asOf: new Date().toISOString() });
   }));
   router.get('/activity-feed', route(async (_req: any, res: any) => {
-    const [courses, events, notices, notifications, projects] = await Promise.all([models.Course.find({ deleted: { $ne: true } }).lean(), models.EventModel.find({ deleted: { $ne: true } }).lean(), models.Announcement.find({ deleted: { $ne: true } }).lean(), models.W2MNotification.find({ deleted: { $ne: true } }).lean(), mongoose.model('Project').find({ deleted: { $ne: true } }).lean()]);
+    const [courses, events, notices, notifications, projects] = await Promise.all([models.Course.find({ deleted: { $ne: true }, executiveCohortId: { $exists: false } }).lean(), models.EventModel.find({ deleted: { $ne: true } }).lean(), models.Announcement.find({ deleted: { $ne: true } }).lean(), models.W2MNotification.find({ deleted: { $ne: true } }).lean(), mongoose.model('Project').find({ deleted: { $ne: true } }).lean()]);
     const activities = new Map<string, any>();
     for (const x of [...events, ...courses, ...projects] as any[]) {
       const project = projects.some((p: any) => String(p._id) === String(x._id));
       if ((project ? getProjectStatus(x) : getEffectiveStatus(x)) === 'Draft') continue;
       const course = courses.some((c: any) => String(c._id) === String(x._id));
       activities.set(project ? `project:${x.slug}` : x.slug, { _id: `activity-${project ? "project-" : ""}${x.slug}`, sourceId: x.slug, title: x.title, description: x.description, associatedProjects: project ? [x.slug] : x.associatedProjects || [], associatedCentres: x.associatedCentres || [], date: x.updatedAt || x.startDate, updatedAt: x.updatedAt, status: project ? getProjectStatus(x) : getEffectiveStatus(x), category: project ? 'Project' : course ? 'Academy' : 'Event', link: project ? `/projects/${x.slug}` : course ? `/academy/${/residential/i.test(x.type) ? 'residential' : 'online'}/${x.slug}` : `/events/${x.slug}`, isDynamic: true });
+    }
+    const programs = await models.Certification.find({ executive: { $exists: true }, status: { $in: ['Published', 'Archived'] } }).select('slug title description executive.image').lean();
+    const cohorts = await models.Certification.find({ 'executiveCohort.programId': { $in: programs.map((program: any) => program._id) }, status: { $in: ['Published', 'Archived'] }, startDate: { $gt: '' } }).lean();
+    for (const cohort of cohorts) {
+      const program = programs.find((item: any) => String(item._id) === String(cohort.executiveCohort.programId));
+      activities.set(cohort.slug, { _id: 'executive:' + cohort.slug, sourceId: cohort.slug, title: program.title + ' · ' + cohort.title,
+        description: program.description, image: program.executive?.image, date: cohort.startDate, status: getEffectiveStatus(cohort),
+        category: 'Academy', link: cohortPath(program.slug, cohort.slug), isDynamic: true });
     }
     const items = new Map<string, any>(activities);
     for (const n of [...notices, ...notifications] as any[]) {

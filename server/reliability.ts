@@ -53,13 +53,13 @@ export function installReliability(router: express.Router, auth: any, models: an
       const course = courses.some((c: any) => String(c._id) === String(x._id));
       activities.set(project ? `project:${x.slug}` : x.slug, { _id: `activity-${project ? "project-" : ""}${x.slug}`, sourceId: x.slug, title: x.title, description: x.description, associatedProjects: project ? [x.slug] : x.associatedProjects || [], associatedCentres: x.associatedCentres || [], date: x.updatedAt || x.startDate, updatedAt: x.updatedAt, status: project ? getProjectStatus(x) : getEffectiveStatus(x), category: project ? 'Project' : course ? 'Academy' : 'Event', link: project ? `/projects/${x.slug}` : course ? `/academy/${/residential/i.test(x.type) ? 'residential' : 'online'}/${x.slug}` : `/events/${x.slug}`, isDynamic: true });
     }
-    const programs = await models.Certification.find({ executive: { $exists: true }, status: { $in: ['Published', 'Archived'] } }).select('slug title description executive.image').lean();
+    const programs = await models.Certification.find({ executive: { $exists: true }, status: { $in: ['Published', 'Archived'] } }).select('slug title description executive.image executive.kind').lean();
     const cohorts = await models.Certification.find({ 'executiveCohort.programId': { $in: programs.map((program: any) => program._id) }, status: { $in: ['Published', 'Archived'] }, startDate: { $gt: '' } }).lean();
     for (const cohort of cohorts) {
       const program = programs.find((item: any) => String(item._id) === String(cohort.executiveCohort.programId));
       activities.set(cohort.slug, { _id: 'executive:' + cohort.slug, sourceId: cohort.slug, title: program.title + ' · ' + cohort.title,
         description: program.description, image: program.executive?.image, date: cohort.startDate, status: getEffectiveStatus(cohort),
-        category: 'Academy', link: cohortPath(program.slug, cohort.slug), isDynamic: true });
+        category: 'Academy', link: cohortPath(program.slug, cohort.slug, program.executive?.kind), isDynamic: true });
     }
     const items = new Map<string, any>(activities);
     for (const n of [...notices, ...notifications] as any[]) {

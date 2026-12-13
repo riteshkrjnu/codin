@@ -179,7 +179,8 @@ test('HTTP content, access, revision, feed and session regression suite', {skip:
     assert.equal(onlineEnrollment.status,200);assert.equal(onlineEnrollment.data.participant.email,'student@example.invalid','Enrollment uses the current session rather than a submitted user ID');
     assert.equal((await request('/enroll','POST',{courseSlug:'qa-phase-online'},'')).status,401);
     const executiveRoot = '/executive-programs';
-    const programPayload = { title: 'Executive field methods', status: 'Draft', organiser: { name: 'Field Institute' }, partners: [{ name: 'CoDIN' }], featured: true };
+    const programSections = [{ slug: 'extra-reading', title: 'Reading list', preview: 'Prepare for the program', markdown: 'Read the guide.', links: [{ name: 'Guide', url: '/resources/guide' }] }];
+    const programPayload = { title: 'Executive field methods', status: 'Draft', organiser: { name: 'Field Institute' }, partners: [{ name: 'CoDIN' }], featured: true, sections: programSections };
     assert.equal((await request(executiveRoot, 'POST', programPayload, studentToken)).status, 403);
     const createdProgram = await request(executiveRoot, 'POST', programPayload);
     assert.equal(createdProgram.status, 201, JSON.stringify(createdProgram.data));
@@ -204,6 +205,7 @@ test('HTTP content, access, revision, feed and session regression suite', {skip:
       title: 'First cohort', status: 'Published', startDate: '2099-01-03', endDate: '2099-01-10',
       application: 'codin', registrationState: 'open', fee: 0, requiredCredits: 2, requiredCoursesCount: 1,
       closes: '2099-01-02', deliveryFormat: 'Blended', location: 'Field Institute',
+      sections: [{ slug: 'extra-bring', title: 'Bring to class', markdown: 'A field notebook.' }],
       courses: [{ courseId: String(executiveCourse.insertedId), isOptional: false }],
     };
     const blockedCohort = await request(programUrl + '/cohorts', 'POST', { ...cohortPayload, endDate: '' });
@@ -222,6 +224,9 @@ test('HTTP content, access, revision, feed and session regression suite', {skip:
     assert.equal(publicCohortSummary.location, 'Field Institute');
     assert.equal(publicCohortSummary.closes, '2099-01-02');
     assert.equal(publicCohortSummary.fee, 0);
+    assert.deepEqual((await request(programUrl, 'GET', undefined, '')).data.program.sections, programSections);
+    const publicCohort = (await request(firstUrl, 'GET', undefined, '')).data.program.cohorts.find((item: any) => item.slug === first.slug);
+    assert.equal(publicCohort.sections[0].title, 'Bring to class');
     assert.equal((await request('/courses/qa-executive-course', 'GET', undefined, '')).status, 404);
     assert.equal((await request('/enroll', 'POST', { slug: 'qa-executive-course' }, studentToken)).status, 403);
     const submitted = await request(firstUrl + '/apply', 'POST', { optional: [] }, studentToken);
@@ -252,6 +257,39 @@ test('HTTP content, access, revision, feed and session regression suite', {skip:
     const addedParticipant = await request(secondUrl + '/participants', 'POST', { email: 'student@example.invalid' });
     assert.equal(addedParticipant.status, 200, JSON.stringify(addedParticipant.data));
     assert.equal((await request('/courses/' + copiedCourse?.slug + '/access', 'GET', undefined, studentToken)).data.hasAccess, true);
+    const legacyCourse = await db.collection('courses').insertOne({
+      slug: 'qa-legacy-residential', title: 'QA Legacy Residential', type: 'W2M Residential Course', status: 'Published', __v: 0,
+      startDate: '2099-05-01', endDate: '2099-05-04', registrationState: 'open', location: 'Field station',
+      eventDetails: { collaborators: [{ name: 'Field Station Network' }] },
+      subPages: [{ slug: 'schedule', title: 'Schedule', type: 'schedule', content: { scheduleDays: [{ name: 'Orientation', sessions: [] }] } }],
+      modulesList: [{ _id: 'm1', title: 'Original module', materials: [{ _id: 'a', title: 'Original lesson', type: 'text', text: 'Keep this material' }] }],
+    });
+    const legacyReg = await db.collection('registrations').insertOne({ eventSlug: 'qa-legacy-residential', email: 'student@example.invalid', admissionStatus: 'Confirmed', paymentStatus: 'Confirmed' });
+    const originalLearning = await request('/courses/qa-legacy-residential/learning', 'GET', undefined, studentToken);
+    assert.equal(originalLearning.status, 200);
+    const convertBody = { courseId: String(legacyCourse.insertedId), __v: 0, title: 'QA Residential Programme', organiser: { name: 'Lead Institute' }, kind: 'residential' };
+    const converted = await request(executiveRoot + '/convert-residential', 'POST', convertBody);
+    assert.equal(converted.status, 200, JSON.stringify(converted.data));
+    assert.equal(converted.data.program.kind, 'residential');
+    assert.equal(converted.data.program.partners[0].name, 'Field Station Network');
+    assert.equal(converted.data.cohort.courses[0].courseId, String(legacyCourse.insertedId));
+    assert.equal(converted.data.cohort.dossier.subPages[0].content.scheduleDays[0].name, 'Orientation');
+    assert.equal(converted.data.cohort.dossier.subPages.find((page: any) => page.type === 'course_overview').content.modules[0].title, 'Original module');
+    const redirect = await request('/events/qa-legacy-residential?isCourse=true', 'GET', undefined, '');
+    assert.equal(redirect.data.redirect, '/academy/residential/programs/' + converted.data.program.slug + '/cohorts/' + converted.data.cohort.slug);
+    const convertedUrl = executiveRoot + '/' + converted.data.program.slug + '/cohorts/' + converted.data.cohort.slug;
+    const learnerStatus = await request(convertedUrl + '/me', 'GET', undefined, studentToken);
+    assert.equal(learnerStatus.data.participant._id, String(legacyReg.insertedId));
+    assert.deepEqual(learnerStatus.data.participant.executiveCourses, [String(legacyCourse.insertedId)]);
+    assert.equal((await request('/courses/qa-legacy-residential/learning', 'GET', undefined, studentToken)).data.learning._id, originalLearning.data.learning._id);
+    const retry = await request(executiveRoot + '/convert-residential', 'POST', convertBody);
+    assert.equal(retry.data.cohort._id, converted.data.cohort._id);
+    const savedDossier = await request(convertedUrl, 'PUT', {
+      ...converted.data.cohort, dossier: { subPages: [{ slug: 'logistics', title: 'Logistics', type: 'logistics', content: [{ key: 'Venue', value: 'Field station' }] }] },
+    });
+    assert.equal(savedDossier.status, 200, JSON.stringify(savedDossier.data));
+    const upgradedCohort = (await request(convertedUrl, 'GET', undefined, '')).data.program.cohorts.find((item: any) => item.slug === converted.data.cohort.slug);
+    assert.equal(upgradedCohort.dossier.subPages[0].type, 'logistics');
     await request('/logout','POST',{});assert.equal((await request('/session')).status,401);
     const expired=await request('/login','POST',{email:'qa@example.invalid',password:'qa-password'});token=expired.data.token;await db.collection('sessions').updateMany({},{ $set:{expiresAt:new Date(0)} });assert.equal((await request('/session')).status,401);
     // Briefly disconnect the app's DB via failpoint-free server shutdown is covered by separate readiness test.

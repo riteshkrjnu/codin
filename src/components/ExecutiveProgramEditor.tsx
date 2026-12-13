@@ -1,15 +1,16 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import ExecutiveImageField from './ExecutiveImageField';
+import EventFormModal from './EventFormModal';
 import { ExecutiveDraftTools, useExecutiveDraft } from './ExecutiveDraft';
 import { useAuth } from '../context/AuthContext';
 import { dateLabel } from '../site/data';
 import { useLifecycleNow } from '../lib/lifecycleClock';
 import { dateBoundary } from '../lib/courseStatus';
 import { Link, useSearchParams } from 'react-router-dom';
-import { cohortApplicationsOpen, cohortPath, cohortReadiness, executiveDirectory, programPath, type CohortCourse, type ExecutiveCohort, type ExecutiveInstructor, type ExecutiveProgram, type Organisation } from '../lib/executivePrograms';
+import { cohortApplicationsOpen, cohortPath, cohortReadiness, executiveDirectory, programPath, type CohortCourse, type ExecutiveCohort, type ExecutiveInstructor, type ExecutiveProgram, type Organisation, type W2MDossier, type W2MProgramKind } from '../lib/executivePrograms';
 import { ExecutiveProgramPage, editExecutive, executiveManage, executiveRequest } from '../site/ExecutivePrograms';
 
-type CourseOption = { _id: string; title: string; slug: string; status: string; description?: string; credits?: number; storedStatus?: string; publicationState?: string; executiveCohortId?: string; deleted?: boolean; linkedCerts?: unknown[]; certIds?: unknown[] };
+type CourseOption = { _id: string; __v?: number; title: string; slug: string; status: string; description?: string; credits?: number; storedStatus?: string; publicationState?: string; executiveCohortId?: string; deleted?: boolean; linkedCerts?: unknown[]; certIds?: unknown[] };
 type Participant = { _id: string; name: string; email: string; admissionStatus: string; paymentStatus: string; executiveCourses?: string[] };
 
 const blankProgram: ExecutiveProgram = {
@@ -287,13 +288,66 @@ function CohortOverview({ program }: { program: ExecutiveProgram }) {
           <td>{applicationStatus(program, cohort, now)}{(cohort.opens || cohort.closes) && <small>{cohort.opens && 'Opens ' + dateLabel(cohort.opens)}{cohort.opens && cohort.closes && ' · '}{cohort.closes && 'Closes ' + dateLabel(cohort.closes)}</small>}</td>
           <td>{cohort.status}</td>
           <td><div className="executive-cohort-actions">
-            <Link to={editExecutive(program.slug, cohort.slug) + '#cohort-editor'} aria-label={'Edit ' + cohort.title}>Edit</Link>
+            <Link to={editExecutive(program.slug, cohort.slug) + '&editor=1'} aria-label={'Edit ' + cohort.title}>Edit</Link>
             <Link to={addUrl + '&copy=' + encodeURIComponent(cohort.slug) + '#cohort-editor'} aria-label={'Duplicate ' + cohort.title}>Duplicate</Link>
-            <Link to={cohortPath(program.slug, cohort.slug) + '?preview=1'} aria-label={'Preview ' + cohort.title}>Preview</Link>
+            <Link to={cohortPath(program.slug, cohort.slug, program.kind) + '?preview=1'} aria-label={'Preview ' + cohort.title}>Preview</Link>
           </div></td>
         </tr>)}</tbody>
       </table></div>}
   </section>;
+}
+
+function dossierRecord(record: ExecutiveProgram | ExecutiveCohort) {
+  const isProgram = 'cohorts' in record;
+  const saved = record.dossier || {};
+  const chapters = [...(saved.subPages || [])];
+  for (const section of record.sections || []) {
+    if (chapters.some(chapter => chapter.slug === section.slug)) continue;
+    const links = (section.links || []).map(link => '[' + link.name.replace(/[\[\]]/g, '') + '](' + encodeURI(link.url) + ')');
+    chapters.push({ slug: section.slug, title: section.title, type: 'markdown',
+      content: { teaser: section.preview, markdown: [section.markdown, ...links].filter(Boolean).join('\n\n') } });
+  }
+  return {
+    ...saved, _id: record._id, __v: record.__v, slug: record.slug, title: record.title,
+    description: record.description, type: 'W2M Residential Course', isCourse: true,
+    status: record.status === 'Published' ? 'Upcoming' : record.status,
+    ...(isProgram ? { image: record.image, collaborators: record.partners }
+      : { startDate: record.startDate, endDate: record.endDate, location: record.location, fee: record.fee,
+          registrationState: record.registrationState, registrationCard: {
+            ...saved.registrationCard, buttonLink: saved.registrationCard?.buttonLink || record.applicationUrl,
+            paymentMarkdown: saved.registrationCard?.paymentMarkdown || record.paymentInstructions,
+          } }),
+    subPages: chapters,
+  };
+}
+
+function SharedW2MEditor({ selected, setup, heading, token, save, close }: {
+  key?: string; selected: ExecutiveProgram | ExecutiveCohort; setup: ReactNode; heading: string; token: string;
+  save: (record: any) => Promise<void>; close: () => void;
+}) {
+  const record = useMemo(() => dossierRecord(selected), [selected]);
+  return <EventFormModal isOpen isCourse token={token} heading={heading} setup={setup}
+    eventToEdit={record} saveRecord={save} onClose={close} onSuccess={() => {}} />;
+}
+
+function ConversionForm({ course, busy, submit }: {
+  course: CourseOption; busy: boolean; submit: (title: string, name: string, kind: W2MProgramKind) => void;
+}) {
+  const [title, setTitle] = useState(course.title);
+  const [name, setName] = useState('CoDIN');
+  const [kind, setKind] = useState<W2MProgramKind>('residential');
+  return <form className="executive-editor" onSubmit={event => { event.preventDefault(); if (!busy) submit(title, name, kind); }}>
+    <h3>Convert {course.title} to a program</h3>
+    <p>The existing offering becomes the first cohort. Its public link and learning records carry over.</p>
+    <Field label="Program title" value={title} onChange={setTitle} required />
+    <Field label="Lead organisation" value={name} onChange={setName} required />
+    <label>Program setup<select value={kind} onChange={event => setKind(event.target.value as W2MProgramKind)}>
+      <option value="residential">Organiser-led Residential program</option>
+      <option value="executive">Executive Development Program</option>
+    </select></label>
+    <button className="action" disabled={busy}>{busy ? 'Converting…' : 'Convert course'}</button>
+    <Link to={executiveManage}>Cancel</Link>
+  </form>;
 }
 
 export default function ExecutiveProgramEditor({ token, courses }: { token: string; courses: CourseOption[] }) {
@@ -310,6 +364,8 @@ export default function ExecutiveProgramEditor({ token, courses }: { token: stri
   const program = programs.find(item => item.slug === slug);
   const cohort = program?.cohorts.find(item => item.slug === selected);
   const mode = query.get('new');
+  const starter: W2MProgramKind = query.get('starter') === 'residential' ? 'residential' : 'executive';
+  const conversion = courses.find(item => item._id === query.get('convert'));
   const source = program?.cohorts.find(item => item.slug === query.get('copy'));
   const refresh = async (signal?: AbortSignal) => setPrograms((await executiveRequest<{ programs: ExecutiveProgram[] }>('/manage', token, 'GET', undefined, signal)).programs);
   useEffect(() => {
@@ -335,28 +391,70 @@ export default function ExecutiveProgramEditor({ token, courses }: { token: stri
     } catch (failure) { setError((failure as Error).message); return false; }
     finally { setBusy(false); }
   }
+  async function saveDossier(record: any) {
+    if (!program) return;
+    const selected = cohort || program;
+    const status = ['Draft', 'Archived'].includes(record.status) ? record.status : 'Published';
+    const dossier: W2MDossier = record;
+    const payload = cohort
+      ? { ...cohort, title: record.title, description: record.description, startDate: record.startDate, endDate: record.endDate,
+          location: record.location, fee: record.fee, registrationState: record.registrationState, status, dossier, sections: [],
+          application: /^https?:\/\//i.test(record.registrationCard?.buttonLink || '') ? 'organiser' : 'codin',
+          applicationUrl: record.registrationCard?.buttonLink || '', paymentInstructions: record.registrationCard?.paymentMarkdown }
+      : { ...program, title: record.title, description: record.description, image: record.image, status,
+          partners: record.collaborators, dossier, sections: [] };
+    const path = '/' + encodeURIComponent(program.slug) + (cohort ? '/cohorts/' + encodeURIComponent(cohort.slug) : '');
+    await executiveRequest(path, token, 'PUT', { ...payload, __v: selected.__v });
+    await refresh();
+    window.dispatchEvent(new Event('codin-content-updated'));
+    setNotice('Shared course details saved.');
+  }
+
+  async function convert(course: CourseOption, title: string, organisation: string, kind: W2MProgramKind) {
+    setBusy(true); setError('');
+    try {
+      const result = await executiveRequest<{ program: ExecutiveProgram; cohort: ExecutiveCohort }>('/convert-residential', token, 'POST',
+        { courseId: course._id, __v: course.__v || 0, title, organiser: { name: organisation }, kind });
+      await refresh();
+      setQuery(new URLSearchParams({ tab: 'certifications', kind: 'executive', program: result.program.slug, cohort: result.cohort.slug }));
+      window.dispatchEvent(new Event('codin-content-updated'));
+      setNotice('Course converted. Its existing link, registrations, and learning records are retained.');
+    } catch (failure) { setError((failure as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  const settings = (form: ReactNode) => <>{error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}{form}</>;
+  const openEditor = (form: ReactNode, selected: ExecutiveProgram | ExecutiveCohort, heading: string) =>
+    <SharedW2MEditor key={selected.slug + ':' + ('cohorts' in selected ? 'program' : 'cohort')} selected={selected} token={token}
+      heading={heading} setup={settings(form)} save={saveDossier}
+      close={() => setQuery(new URLSearchParams({ tab: 'certifications', kind: 'executive', program: program!.slug, ...(cohort ? { cohort: cohort.slug } : {}) }))} />;
+
   return <section className="executive-admin">
     <div className="section-title"><h2>Executive Development Programs</h2><Link to={executiveDirectory}>View directory ↗</Link></div>
     <Link className="action" to={executiveManage + '&new=1'}>Add Program</Link>
     {loading && <p role="status">Loading programs…</p>}
     {error && <p role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
-    {mode === '1' ? <ProgramForm key="new" initial={blankProgram} busy={busy} submit={save} programs={programs} draftKey={draftScope + 'program:new'} />
+    {conversion ? <ConversionForm course={conversion} busy={busy} submit={(title, name, kind) => convert(conversion, title, name, kind)} />
+      : mode === '1' ? <ProgramForm key={starter} initial={{ ...blankProgram, kind: starter }} busy={busy} submit={save} programs={programs} draftKey={draftScope + 'program:new:' + starter} />
       : program ? <>
-        <nav className="executive-editor-row" aria-label="Manage program"><Link to={editExecutive(program.slug)}>Edit Program</Link>
-          <Link to={programPath(program.slug) + '?preview=1'}>Preview program</Link>
-          {program.status !== 'Draft' && <Link to={programPath(program.slug)}>View program ↗</Link>}</nav>
+        <nav className="executive-editor-row" aria-label="Manage program"><Link to={editExecutive(program.slug) + '&editor=1'}>Edit Program</Link>
+          <Link to={programPath(program.slug, program.kind) + '?preview=1'}>Preview program</Link>
+          {program.status !== 'Draft' && <Link to={programPath(program.slug, program.kind)}>View program ↗</Link>}</nav>
         <CohortOverview program={program} />
         {cohort || mode === 'cohort' ? <>
-          <CohortForm key={cohort ? cohort.slug + ':' + cohort.__v : (source?.slug || 'new-cohort')} initial={cohort || { ...blankCohort, copiedFrom: source?.slug }}
-            program={program} courses={courses} busy={busy} submit={(form, committed) => save(form, committed, true)}
-            draftKey={draftScope + 'cohort:' + program.slug + ':' + (cohort?.slug || 'new:' + (source?.slug || 'empty'))} />
-          {cohort && <>
-            {program.status !== 'Draft' && cohort.status !== 'Draft' && <Link to={cohortPath(program.slug, cohort.slug)}>View cohort ↗</Link>}
-            <Participants key={cohort.slug} cohort={cohort} program={program} token={token} />
-          </>}
-        </> : <ProgramForm key={program.slug + ':' + program.__v} initial={program} busy={busy} submit={save}
-          programs={programs} draftKey={draftScope + 'program:' + program.slug} />}
+          {(() => {
+            const form = <CohortForm key={cohort ? cohort.slug + ':' + cohort.__v : (source?.slug || 'new-cohort')} initial={cohort || { ...blankCohort, copiedFrom: source?.slug }}
+              program={program} courses={courses} busy={busy} submit={(form, committed) => save(form, committed, true)}
+              draftKey={draftScope + 'cohort:' + program.slug + ':' + (cohort?.slug || 'new:' + (source?.slug || 'empty'))} />;
+            return cohort && query.get('editor') === '1' ? openEditor(<>{form}<Participants key={cohort.slug} cohort={cohort} program={program} token={token} /></>, cohort, 'Edit cohort') : cohort ? <>
+              <Link className="action" to={editExecutive(program.slug, cohort.slug) + '&editor=1'}>Open W2M editor</Link>
+              {program.status !== 'Draft' && cohort.status !== 'Draft' && <Link to={cohortPath(program.slug, cohort.slug, program.kind)}>View cohort ↗</Link>}
+            </> : form;
+          })()}
+        </> : query.get('editor') === '1' ? openEditor(<ProgramForm key={program.slug + ':' + program.__v} initial={program} busy={busy} submit={save}
+          programs={programs} draftKey={draftScope + 'program:' + program.slug} />, program, 'Edit program')
+          : <Link className="action" to={editExecutive(program.slug) + '&editor=1'}>Open W2M editor</Link>}
       </> : <ul>{programs.map(item => <li key={item.slug}><Link to={editExecutive(item.slug)}>{item.title}</Link> · {item.status}</li>)}</ul>}
     {program && <Link to={executiveManage}>All executive programs</Link>}
   </section>;

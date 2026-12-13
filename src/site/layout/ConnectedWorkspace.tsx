@@ -1,5 +1,5 @@
 import RecordImage from './RecordImage';
-import { executiveDirectory, programPath } from '../../lib/executivePrograms';
+import { executiveDirectory, residentialProgramDirectory, programPath } from '../../lib/executivePrograms';
 import { learningHref } from './learningAccess';
 import { affiliations, peopleAffiliation } from '../peopleAffiliation';
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -27,10 +27,10 @@ export default function ConnectedWorkspace({ children }: { children: ReactNode }
   useLayoutEffect(() => { if(open && directoryRef.current) directoryRef.current.scrollTop=scrollPositions.current[family]||0; },[open,family]);
   const label = ({ centres: 'Centres', academy: 'W2M Academy', projects: 'Projects', people: 'People', resources: 'CoDIN Commons', events: 'Events' } as Record<string, string>)[family];
   const records = useMemo(() => {
-    const source = family === 'academy' ? pathname === executiveDirectory ? data.executivePrograms : data.courses : family === 'resources' ? resourceLibrary(data) : data[family] || [];
+    const source = family === 'academy' ? pathname === executiveDirectory ? data.executivePrograms.filter(item => item.kind !== 'residential') : data.courses : family === 'resources' ? resourceLibrary(data) : data[family] || [];
     return source.filter(r => (family!=='people'||affiliation==='all'||peopleAffiliation(r)===affiliation) && (!governance || r.boardMemberType === (pathname.endsWith('/board') ? 'board' : 'rab')) && !(family === 'academy' && pathname === '/academy/online' && /residential/i.test(r.type || '')) && !(family === 'academy' && pathname === '/academy/residential' && !/residential/i.test(r.type || ''))).map(r => ({ ...r, label: r.title || r.fullName || r.name, href: learningSlug&&['academy','events'].includes(family) ? learningHref(r.slug,eventLearning&&!r.isCourse?'event':'course',eventLearning?'events':'academy') : family === 'academy' ? pathname === executiveDirectory ? programPath(r.slug) : coursePath(r) : `/${family}/${encodeURIComponent(r.slug)}${family==='events'&&r.isCourse?'?isCourse=true&from=events':''}` }));
   }, [data, family, pathname, affiliation, learningSlug, eventLearning]);
-  if (!supported || pathname.startsWith('/academy/certifications') || pathname.startsWith(executiveDirectory + '/')) return <>{children}</>;
+  if (!supported || pathname.startsWith('/academy/certifications') || [executiveDirectory, residentialProgramDirectory].some(path => pathname.startsWith(path + '/'))) return <>{children}</>;
   const query = queries[family] || '', rows = records.filter(r => `${r.label} ${r.role || ''} ${r.description || r.bio || ''} ${[...(Array.isArray(r.researchInterests)?r.researchInterests:[]),...(Array.isArray(r.keywords)?r.keywords:[])].join(' ')}`.toLowerCase().includes(query.toLowerCase()));
   return <div className={`connected-workspace workspace-${family} ${open ? 'is-expanded' : 'is-collapsed'}`}>
     <aside ref={directoryRef} className="workspace-directory" aria-label={`${label} directory`} hidden={!open} onScroll={e=>{if(open)scrollPositions.current[family]=e.currentTarget.scrollTop;}}>

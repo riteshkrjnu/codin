@@ -1,7 +1,7 @@
 import ResidentialCourseRedirect from './site/layout/ResidentialCourseRedirect';
 import { Suspense, lazy, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Link, useLocation } from 'react-router-dom';
-import { executiveDirectory } from './lib/executivePrograms';
+import { executiveDirectory, residentialProgramDirectory } from './lib/executivePrograms';
 import ExecutiveDetail, { ExecutiveDirectory } from './site/ExecutivePrograms';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
@@ -41,7 +41,7 @@ const AdminPanel=lazy(()=>import('./pages/AdminPanel'));
 const EditorialDashboard=lazy(()=>import('./pages/EditorialDashboard'));
 const CertificationDetail=lazy(()=>import('./pages/CertificationDetail'));
 const HomeBulletins=lazy(()=>import('./components/HomeBulletins'));
-function Shell(){const executivePage=useLocation().pathname.startsWith(executiveDirectory+'/');useEffect(()=>{document.body.classList.add('codin-site');return()=>document.body.classList.remove('codin-site');},[]);return <div className="combined explorer live-site"><ScrollToTop/>{executivePage?<a className="site-skip" href="#main-content">Skip to content</a>:<Navbar/>}<AuthModal/><SaveConflictNotice/><main id="main-content" tabIndex={-1}><ConnectedWorkspace><Suspense fallback={<p className="loading-state" role="status">Loading…</p>}><Routes>
+function Shell(){const pathname=useLocation().pathname;const executivePage=[executiveDirectory,residentialProgramDirectory].some(path=>pathname.startsWith(path+'/'));useEffect(()=>{document.body.classList.add('codin-site');return()=>document.body.classList.remove('codin-site');},[]);return <div className="combined explorer live-site"><ScrollToTop/>{executivePage?<a className="site-skip" href="#main-content">Skip to content</a>:<Navbar/>}<AuthModal/><SaveConflictNotice/><main id="main-content" tabIndex={-1}><ConnectedWorkspace><Suspense fallback={<p className="loading-state" role="status">Loading…</p>}><Routes>
 <Route path="/" element={<Home/>}/>
 <Route path="/projects" element={<PageLayout><Projects/></PageLayout>}/>
 <Route path="/projects/:slug" element={<PageLayout><ProjectDetail/></PageLayout>}/>
@@ -53,6 +53,8 @@ function Shell(){const executivePage=useLocation().pathname.startsWith(executive
 <Route path={executiveDirectory} element={<ExecutiveDirectory/>}/>
 <Route path={executiveDirectory+'/:program'} element={<ExecutiveDetail/>}/>
 <Route path={executiveDirectory+'/:program/cohorts/:cohort'} element={<ExecutiveDetail/>}/>
+<Route path={residentialProgramDirectory+'/:program'} element={<ExecutiveDetail/>}/>
+<Route path={residentialProgramDirectory+'/:program/cohorts/:cohort'} element={<ExecutiveDetail/>}/>
 <Route path="/academy/online" element={<PageLayout><OnlineCourses/></PageLayout>}/>
 <Route path="/academy/residential" element={<PageLayout><ResidentialCourses/></PageLayout>}/>
 <Route path="/academy/online/:slug" element={<PageLayout><OnlineCourseDetail/></PageLayout>}/>

@@ -1,3 +1,4 @@
+import { programPath } from '../lib/executivePrograms';
 import { buildActivities } from './activityFeed';
 import { useLifecycleNow } from '../lib/lifecycleClock';
 import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
@@ -5,7 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import { getEffectiveStatus, getProjectStatus, isNoticeVisible } from '../lib/courseStatus';
 export type RecordData = Record<string, any>;
 export const publicRecord = (x:RecordData) => !x.deleted && !['Draft','Trash'].includes(x.status) && x.publicationState !== 'draft';
-export const coursePath = (x:RecordData) => /residential/i.test(x.type||'') ? `/events/${encodeURIComponent(x.slug)}?isCourse=true&from=academy` : `/academy/online/${encodeURIComponent(x.slug)}`;
+export const coursePath = (x:RecordData) => x.programKind ? programPath(x.slug, x.programKind) : /residential/i.test(x.type||'') ? `/events/${encodeURIComponent(x.slug)}?isCourse=true&from=academy` : `/academy/online/${encodeURIComponent(x.slug)}`;
 export const projectStatus = getProjectStatus;
 export const statusMatches = (x:string, filter:string) => filter === 'All' || (filter === 'Active' ? ['Upcoming','Ongoing'].includes(x) : filter === 'Archived' ? ['Completed','Archived','Suspended'].includes(x) : x === filter);
 export const dateLabel = (value?:string) => value && Number.isFinite(Date.parse(value)) ? new Date(value).toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata',day:'numeric',month:'short',year:'numeric'}) : value || '';

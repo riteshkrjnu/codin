@@ -1,11 +1,14 @@
 import type { Router } from 'express';
 import mongoose from 'mongoose';
 import { cohortApplicationsOpen, cohortCourseSelection, cohortReadiness, isExecutiveCohortSlug, type ExecutiveCohort } from '../src/lib/executivePrograms';
-import { dateBoundary } from '../src/lib/courseStatus';
+import { validateParticipationPhases } from '../src/lib/participation';
+import { dateBoundary, getEffectiveStatus } from '../src/lib/courseStatus';
+import { courseOverviewPages } from '../src/site/coursePresentation';
 import { ContentError } from './content';
 
 const programFields = ['pitch', 'image', 'imageAlt', 'audience', 'outcomes', 'credential', 'curriculum', 'delivery', 'admissions', 'faq', 'contact'] as const;
 const clonedCourseFields = ['title', 'description', 'longDescription', 'type', 'credits', 'duration', 'outline', 'curriculum', 'subPages', 'image', 'tagline', 'highlights', 'modules', 'instructors', 'tas'];
+const dossierFields = ['subPages', 'registrationCard', 'longDescription', 'image', 'dates', 'location', 'associatedCentres', 'associatedProjects', 'associatedPeople', 'collaborators', 'sponsors', 'presenters', 'supportOfficeText', 'supportOfficeEmail'];
 const statuses = ['Draft', 'Published', 'Archived'];
 const publicStatus = { $in: ['Published', 'Archived'] };
 
@@ -38,6 +41,32 @@ const organisation = (value: any) => ({
   name: text(value?.name, 240), logo: url(value?.logo, true), website: url(value?.website),
 });
 
+function publicSections(input: unknown) {
+  const seen = new Set<string>();
+  return entries(input).flatMap(item => {
+    const slug = text(item?.slug, 80);
+    const title = text(item?.title, 160);
+    if (!/^extra-[a-z0-9-]+$/.test(slug) || !title || seen.has(slug)) return [];
+    seen.add(slug);
+    const links = entries(item.links).map(link => ({ name: text(link?.name, 160), url: url(link?.url, true) }))
+      .filter(link => link.name && link.url);
+    return [{ slug, title, preview: text(item.preview, 250), markdown: text(item.markdown), links }];
+  });
+}
+
+function dossier(input: unknown) {
+  const details = pick(input, dossierFields);
+  const card = details.registrationCard;
+  if (card?.actionPhases !== undefined) {
+    const error = validateParticipationPhases(card.actionPhases);
+    if (error) fail(400, error);
+  }
+  if (details.subPages !== undefined && !Array.isArray(details.subPages)) fail(400, 'Page sections must be a list.');
+  if (Array.isArray(details.subPages)) details.subPages = details.subPages.filter(page =>
+    ['markdown', 'course_overview', 'schedule', 'registration', 'dates', 'contact', 'logistics', 'committees', 'list'].includes(page?.type));
+  return details;
+}
+
 function programPatch(body: any) {
   const title = text(body.title, 180);
   if (!title) fail(400, 'Enter the program title.');
@@ -49,6 +78,9 @@ function programPatch(body: any) {
   const executive = {
     ...Object.fromEntries(programFields.map(field => [field, text(body[field])])),
     image: url(body.image, true), accent, organiser, featured: body.featured === true,
+    ...(body.kind !== undefined ? { kind: body.kind === 'residential' ? 'residential' : 'executive' } : {}),
+    ...(body.dossier !== undefined ? { dossier: dossier(body.dossier) } : {}),
+    ...(body.sections !== undefined ? { sections: publicSections(body.sections) } : {}),
     partners: entries(body.partners).map(organisation).filter(partner => partner.name && partner.name.toLowerCase() !== organiser.name.toLowerCase()),
     instructors: entries(body.instructors).map(person => ({
       name: text(person?.name, 200), role: text(person?.role, 200), affiliation: text(person?.affiliation, 240),
@@ -77,7 +109,7 @@ function cohortPatch(body: any) {
     title, description: text(body.description), status, startDate, endDate, courses,
     registrationState: body.registrationState === 'open' ? 'open' : 'closed',
     fee: number(body.fee), requiredCredits: number(body.requiredCredits), requiredCoursesCount: number(body.requiredCoursesCount, true),
-    details: { opens, closes, application, applicationUrl, location: text(body.location, 500), deliveryFormat: text(body.deliveryFormat, 120), schedule: text(body.schedule), paymentInstructions: text(body.paymentInstructions) },
+    details: { opens, closes, application, applicationUrl, ...(body.dossier !== undefined ? { dossier: dossier(body.dossier) } : {}), location: text(body.location, 500), ...(body.sections !== undefined ? { sections: publicSections(body.sections) } : {}), deliveryFormat: text(body.deliveryFormat, 120), schedule: text(body.schedule), paymentInstructions: text(body.paymentInstructions) },
   };
 }
 
@@ -96,7 +128,7 @@ function cloneCourse(course: any, cohort: any, index: number) {
   };
 }
 
-export function installExecutivePrograms(router: Router, auth: any, models: { Certification: any; Course: any; Registration: any }) {
+export function installExecutivePrograms(router: Router, auth: any, models: { Certification: any; Course: any; Registration: any }, residentialDossier: (course: any) => any) {
   const { Certification, Course, Registration } = models;
   const root = '/executive-programs';
   const handle = (handler: (req: any, res: any) => Promise<void>) => async (req: any, res: any) => {
@@ -125,7 +157,7 @@ export function installExecutivePrograms(router: Router, auth: any, models: { Ce
       .select('title slug credits description').lean();
     return {
       ...pick(cohort, ['_id', '__v', 'slug', 'title', 'description', 'status', 'startDate', 'endDate', 'registrationState', 'fee', 'requiredCredits', 'requiredCoursesCount']),
-      ...pick(cohort.executiveCohort, ['location', 'deliveryFormat', 'schedule', 'application', 'applicationUrl', 'opens', 'closes', 'copiedFrom', 'paymentInstructions']),
+      ...pick(cohort.executiveCohort, ['location', 'deliveryFormat', 'sections', 'schedule', 'application', 'applicationUrl', 'opens', 'closes', 'copiedFrom', 'paymentInstructions', 'dossier', 'legacyCourseSlug']),
       courses: cohort.courses.flatMap((link: any) => {
         const course = courses.find((item: any) => String(item._id) === link.courseId);
         return course ? [{ ...pick(course, ['title', 'slug', 'credits', 'description']), courseId: link.courseId, isOptional: link.isOptional }] : [];
@@ -140,7 +172,7 @@ export function installExecutivePrograms(router: Router, auth: any, models: { Ce
       ...pick(program, ['_id', '__v', 'slug', 'title', 'description', 'status']), ...program.executive,
       cohorts: await Promise.all(cohorts.map((cohort: any) => admin
         ? courseViews(cohort, admin)
-        : { ...pick(cohort, ['_id', 'slug', 'title', 'status', 'startDate', 'endDate', 'registrationState', 'fee']), ...pick(cohort.executiveCohort, ['opens', 'closes', 'location', 'deliveryFormat']) })),
+        : { ...pick(cohort, ['_id', 'slug', 'title', 'status', 'startDate', 'endDate', 'registrationState', 'fee']), ...pick(cohort.executiveCohort, ['opens', 'closes', 'location', 'deliveryFormat']), dossier: { registrationCard: pick(cohort.executiveCohort.dossier?.registrationCard, ['actionPhases', 'paymentDeadline']) } })),
     };
   }
   function version(record: any, expected: number) {
@@ -175,13 +207,14 @@ export function installExecutivePrograms(router: Router, auth: any, models: { Ce
     if (!managed && (program.status !== 'Published' || view.application !== 'codin' || !cohortApplicationsOpen(view))) fail(403, 'Applications are closed.');
     const email = text(managed ? req.body.email : req.user.email, 320).toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail(400, 'Enter a valid participant email.');
-    const existing = await Registration.findOne({ eventSlug: cohort.slug, email }).lean();
-    if (existing && !managed) { res.json({ participant: existing }); return; }
+    const eventSlug = cohort.executiveCohort.legacyCourseSlug || cohort.slug;
+    const existing = await Registration.findOne({ eventSlug, email }).lean();
+    if (existing && !managed) { res.json({ participant: participantView(existing, cohort) }); return; }
     const selected = cohortCourseSelection(view, entries(req.body.optional).map(String));
     if (!selected?.length || view.courses.length !== cohort.courses.length) fail(400, 'Select courses that meet the cohort requirements. All courses must be published before enrollment.');
     const selectedIds = selected as string[];
     const fee = view.fee || 0;
-    const filter = { eventSlug: cohort.slug, email, executiveCourses: { $exists: true } };
+    const filter = existing ? { _id: existing._id } : { eventSlug, email, executiveCourses: { $exists: true } };
     const details = {
       name: text(managed ? req.body.name : req.user.name, 240) || email,
       executiveCourses: selectedIds, fee, isPublished: true,
@@ -189,11 +222,66 @@ export function installExecutivePrograms(router: Router, auth: any, models: { Ce
       paymentStatus: fee === 0 || existing?.paymentStatus === 'Confirmed' || managed && req.body.paymentConfirmed === true ? 'Confirmed' : 'Pending',
     };
     const participant = await Registration.findOneAndUpdate(filter,
-      managed ? { $set: details, $setOnInsert: { eventSlug: cohort.slug, email } }
-        : { $setOnInsert: { ...details, eventSlug: cohort.slug, email } },
+      managed ? { $set: details, $setOnInsert: { eventSlug, email } }
+        : { $setOnInsert: { ...details, eventSlug, email } },
       { new: true, upsert: true, setDefaultsOnInsert: true });
     res.json({ participant });
   }
+
+  function participantView(participant: any, cohort: any) {
+    if (!participant || participant.executiveCourses?.length || !cohort.executiveCohort.legacyCourseId) return participant;
+    return { ...participant, executiveCourses: [cohort.executiveCohort.legacyCourseId] };
+  }
+
+  router.post(root + '/convert-residential', auth, handle(async (req, res) => {
+    if (!editor(req.user)) fail(403, 'Admin access is required to convert a course.');
+    if (!objectId(req.body.courseId)) fail(400, 'Choose a saved Residential course.');
+    const result = await mongoose.connection.transaction(async session => {
+      const source = await Course.findById(req.body.courseId).session(session).lean();
+      if (!source || source.deleted || !/residential/i.test(source.type || '')) fail(404, 'Residential course not found.');
+      if (source.executiveCohortId) {
+        const previous = await Certification.findById(source.executiveCohortId).session(session).lean();
+        if (previous?.executiveCohort?.legacyCourseSlug === source.slug) {
+          const existing = await Certification.findById(previous.executiveCohort.programId).session(session).lean();
+          if (existing) return { program: existing, cohort: previous };
+        }
+        fail(409, 'This course is already assigned to another cohort.');
+      }
+      version(source, req.body.__v);
+      const title = text(req.body.title, 180) || source.title;
+      const slug = slugify(title);
+      if (!slug || slug === 'manage') fail(400, 'Enter a distinct program title.');
+      const state = getEffectiveStatus(source);
+      const status = state === 'Draft' ? 'Draft' : state === 'Archived' ? 'Archived' : 'Published';
+      const old = residentialDossier(source);
+      const partners = entries(old.collaborators).filter(item => text(item?.name).toLowerCase() !== text(req.body.organiser?.name).toLowerCase());
+      const patch = programPatch({
+        title, status, kind: req.body.kind === 'executive' ? 'executive' : 'residential',
+        organiser: req.body.organiser, partners, description: source.description,
+        image: typeof source.image === 'string' && /^(https?:\/\/|\/(?!\/))/i.test(source.image) ? source.image : '',
+      });
+      const [program] = await Certification.create([{ ...patch, slug, createdBy: req.user._id, updatedBy: req.user._id }], { session });
+      const chapters = dossier({ ...old, subPages: courseOverviewPages({ ...old, tagline: old.longDescription || old.tagline }) });
+      const external = old.registrationCard?.buttonLink;
+      const [cohort] = await Certification.create([{
+        slug: 'edp-cohort-' + slug + '-' + String(source._id).slice(-8), title: source.iteration || source.title,
+        description: source.description, status, startDate: source.startDate, endDate: source.endDate, fee: old.fee || 0,
+        registrationState: source.registrationState || (source.status === 'Enrollment Open' ? 'open' : 'closed'),
+        courses: [{ courseId: String(source._id), isOptional: false }], createdBy: req.user._id, updatedBy: req.user._id,
+        executiveCohort: { programId: program._id, legacyCourseId: String(source._id), legacyCourseSlug: source.slug,
+          location: old.location, deliveryFormat: 'In person', paymentInstructions: old.registrationCard?.paymentMarkdown,
+          application: /^https?:\/\//i.test(external || '') ? 'organiser' : 'codin',
+          applicationUrl: /^https?:\/\//i.test(external || '') ? external : '', dossier: chapters },
+      }], { session });
+      const revision = source.__v || 0;
+      const updated = await Course.updateOne({ _id: source._id, executiveCohortId: { $exists: false },
+        ...(revision === 0 ? { $or: [{ __v: 0 }, { __v: { $exists: false } }] } : { __v: revision }),
+      }, { $set: { executiveCohortId: cohort._id }, $inc: { __v: 1 } }, { session });
+      if (!updated.modifiedCount) fail(409, 'This course changed. Reload it before converting.');
+      return { program, cohort };
+    });
+    res.json({ program: await programView(result.program, true), cohort: await courseViews(result.cohort, true) });
+  }));
 
   router.get(root, handle(async (_req, res) => {
     const programs = await Certification.find({ executive: { $exists: true }, status: publicStatus }).sort({ 'executive.featured': -1, title: 1 }).lean();
@@ -228,8 +316,9 @@ export function installExecutivePrograms(router: Router, auth: any, models: { Ce
   }));
   router.put(root + '/:program', auth, handle(async (req, res) => {
     const current = await findProgram(req.params.program, req.user);
+    const patch = programPatch(req.body);
     const program = await Certification.findOneAndUpdate(version(current, req.body.__v),
-      { $set: { ...programPatch(req.body), updatedBy: req.user._id }, $inc: { __v: 1 } }, { new: true });
+      { $set: { ...patch, executive: { ...current.executive, ...patch.executive }, updatedBy: req.user._id }, $inc: { __v: 1 } }, { new: true });
     if (!program) fail(409, 'This program changed in another editor.');
     res.json({ program: await programView(program, true) });
   }));
@@ -261,7 +350,10 @@ export function installExecutivePrograms(router: Router, auth: any, models: { Ce
         if (source) {
           const courses = await Course.find({ _id: { $in: source.courses.map((item: any) => item.courseId) }, deleted: { $ne: true } }).session(session).lean();
           if (courses.length !== source.courses.length) fail(409, 'A source course is missing or has been deleted.');
-          const copies = await Course.insertMany(source.courses.map((link: any, index: number) => cloneCourse(courses.find((course: any) => String(course._id) === link.courseId), cohort, index)), { session });
+          const copies = await Course.insertMany(source.courses.map((link: any, index: number) => {
+            const original = courses.find((course: any) => String(course._id) === link.courseId);
+            return cloneCourse({ ...original, modulesList: residentialDossier(original).modulesList }, cohort, index);
+          }), { session });
           cohort.courses = copies.map((course: any, index: number) => ({ courseId: String(course._id), isOptional: source.courses[index].isOptional }));
           await cohort.save({ session });
         } else {
@@ -296,13 +388,14 @@ export function installExecutivePrograms(router: Router, auth: any, models: { Ce
     const program = await Certification.findOne({ slug: req.params.program, executive: { $exists: true } }).lean();
     if (!program) fail(404, 'Program not found.');
     const cohort = await findCohort(program, req.params.cohort, true);
-    const participant = await Registration.findOne({ eventSlug: cohort.slug, email: text(req.user.email).toLowerCase() }).lean();
-    res.json({ participant });
+    const participant = await Registration.findOne({ eventSlug: cohort.executiveCohort.legacyCourseSlug || cohort.slug, email: text(req.user.email).toLowerCase() }).lean();
+    res.json({ participant: participantView(participant, cohort) });
   }));
   router.get(cohortRoute + '/:cohort/participants', auth, handle(async (req, res) => {
     const program = await findProgram(req.params.program, req.user);
     const cohort = await findCohort(program, req.params.cohort, true);
-    res.json({ participants: await Registration.find({ eventSlug: cohort.slug }).sort({ name: 1 }).lean() });
+    const participants = await Registration.find({ eventSlug: cohort.executiveCohort.legacyCourseSlug || cohort.slug }).sort({ name: 1 }).lean();
+    res.json({ participants: participants.map((item: any) => participantView(item, cohort)) });
   }));
   router.post(cohortRoute + '/:cohort/participants', auth, handle((req, res) => registration(req, res, true)));
 }

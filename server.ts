@@ -1,7 +1,7 @@
 import { registrationAvailability, validateParticipationPhases } from './src/lib/participation';
 import { installLearning } from './server/learning';
 import { enrolledLearningSlugs, installExecutivePrograms } from './server/executivePrograms';
-import { isExecutiveCohortSlug } from './src/lib/executivePrograms';
+import { cohortPath, isExecutiveCohortSlug } from './src/lib/executivePrograms';
 import { getProjectStatus } from './src/lib/courseStatus';
 import { installResources } from './server/resources';
 import { hostingConfig } from './server/config';
@@ -1222,7 +1222,7 @@ async function startServer() {
     res.json({ id: String(user._id), email: user.email, name: user.name, role: user.role, emails: user.emails });
   });
   const executiveRouter = express.Router();
-  installExecutivePrograms(executiveRouter, authMiddleware, { Certification, Course, Registration });
+  installExecutivePrograms(executiveRouter, authMiddleware, { Certification, Course, Registration }, course => mapCourseToEvent(course));
   apiRouter.use(executiveRouter);
   const protectedContentRouter = express.Router();
   installReliability(protectedContentRouter, authMiddleware, { Course, Certification, EventModel, Announcement, W2MNotification }, async (oldRecord: any, updated: any, model: any) => {
@@ -1284,11 +1284,25 @@ async function startServer() {
   apiRouter.use(async (req, res, next) => {
     const event = /^\/events\/([^/]+)(?:\/|$)/.exec(req.path);
     if (!event || !usePersistentStorage) return next();
+    let slug: string;
+    try { slug = decodeURIComponent(event[1]); }
+    catch { return res.status(400).json({ error: 'Invalid course link.' }); }
     try {
-      if (isExecutiveCohortSlug(event[1]) || await Course.exists({ slug: event[1], executiveCohortId: { $exists: true } })) {
-        return res.status(404).json({ error: 'Use the executive program cohort page for participation.' });
+      if (isExecutiveCohortSlug(slug)) return res.status(404).json({ error: 'Use the program cohort page for participation.' });
+      const source = await Course.findOne({ slug, executiveCohortId: { $exists: true } }).select('executiveCohortId').lean();
+      if (!source) return next();
+      if (req.method === 'GET' && req.path.replace(/\/$/, '') === '/events/' + event[1]) {
+        const cohort = await Certification.findById(source.executiveCohortId).lean();
+        const details = cohort?.executiveCohort;
+        if (details?.legacyCourseSlug === slug) {
+          const parent = await Certification.findById(details.programId).lean();
+          if (parent?.slug && cohort?.slug && (parent.status !== 'Draft' && cohort.status !== 'Draft' || ['admin', 'superadmin'].includes((req as any).user?.role))) {
+            return res.json({ redirect: cohortPath(parent.slug, cohort.slug, parent.executive?.kind),
+              draft: parent.status === 'Draft' || cohort.status === 'Draft' });
+          }
+        }
       }
-      next();
+      return res.status(404).json({ error: 'Use the program cohort page for participation.' });
     } catch { res.status(503).json({ error: 'Database unavailable' }); }
   });
   apiRouter.use(protectedContentRouter);
@@ -5281,6 +5295,9 @@ async function startServer() {
         body: formData
       });
 
+      if (cloudRes.status === 401 || cloudRes.status === 403) {
+        return res.status(502).json({ error: 'Cloudinary denied the upload. Ask a Cloudinary administrator to check the API key’s create permission for uploads.' });
+      }
       if (!cloudRes.ok) {
         const errText = await cloudRes.text();
         console.error(`[Cloudinary Upload] API responded with error status ${cloudRes.status}:`, errText);
@@ -5308,7 +5325,8 @@ async function startServer() {
     if (!cloudName || !key || !secret) {
       return res.status(503).json({ error: 'The image library is not configured. You can still use an image link.' });
     }
-    const url = new URL('https://api.cloudinary.com/v1_1/' + encodeURIComponent(cloudName) + '/resources/image/upload');
+    const url = new URL('https://api.cloudinary.com/v1_1/' + encodeURIComponent(cloudName) + '/resources/search');
+    url.searchParams.set('expression', 'resource_type:image AND type:upload');
     url.searchParams.set('max_results', '24');
     if (typeof req.query.cursor === 'string' && req.query.cursor.length <= 2048) url.searchParams.set('next_cursor', req.query.cursor);
     try {
@@ -5316,15 +5334,22 @@ async function startServer() {
         headers: { Authorization: 'Basic ' + Buffer.from(key + ':' + secret).toString('base64') },
         signal: AbortSignal.timeout(8000), redirect: 'error',
       });
+      if (response.status === 401 || response.status === 403) {
+        return res.status(502).json({ error: 'Cloudinary denied access to the image library. Ask a Cloudinary administrator to check the API key’s asset read permission.' });
+      }
       if (!response.ok) throw Error('Image library request failed');
       const result = await response.json();
-      const images = (result.resources || []).flatMap((asset: any) => {
+      if (!Array.isArray(result.resources)) throw Error('Unexpected image library response');
+      const images = result.resources.flatMap((asset: any) => {
         const delivery = 'https://res.cloudinary.com/' + cloudName + '/image/upload/';
         if (typeof asset.secure_url !== 'string' || !asset.secure_url.startsWith(delivery) || typeof asset.public_id !== 'string') return [];
         return [{ id: asset.asset_id || asset.public_id, name: asset.display_name || asset.public_id.split('/').at(-1),
           url: asset.secure_url, thumbnail: delivery + 'c_fit,w_320,h_240,f_auto,q_auto/' + asset.secure_url.slice(delivery.length) }];
       });
-      return res.json({ images, nextCursor: result.next_cursor || '' });
+      const notice = !result.resources.length && result.total_count > 0
+        ? 'Cloudinary found matching images but returned none on this page. If this continues, ask a Cloudinary administrator to check the API key’s asset read permission.'
+        : undefined;
+      return res.json({ images, nextCursor: result.next_cursor || '', notice });
     } catch {
       return res.status(502).json({ error: 'The image library is temporarily unavailable.' });
     }

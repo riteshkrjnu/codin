@@ -1805,7 +1805,7 @@ export default function OnlineCourseDetail() {
 const registrationWindow=registrationAvailability(course,myStatus?.accepted?myStatus.participant:undefined,now);
 const executiveProgram = siteData.executivePrograms?.find(program => program.cohorts?.some((cohort: any) => cohort._id === course.executiveCohortId));
 const executiveCohort = executiveProgram?.cohorts.find((cohort: any) => cohort._id === course.executiveCohortId);
-const executiveBack = executiveProgram && executiveCohort ? cohortPath(executiveProgram.slug, executiveCohort.slug) : executiveDirectory;
+const executiveBack = executiveProgram && executiveCohort ? cohortPath(executiveProgram.slug, executiveCohort.slug, executiveProgram.kind) : executiveDirectory;
 const participationActions=eventParticipationActions({record:course,status:getEffectiveStatus(course,now),registration:myStatus,materialsAccess:hasAccess,now,online:true,materialsLabel:eventContext?'Access Materials':'Open LMS'});
 const renderParticipationActions=(inline=false)=>{
   if(course.executiveCohortId && !hasAccess) return <Link className="action" to={executiveBack}>Cohort admissions ↗</Link>;

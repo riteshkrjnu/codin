@@ -78,6 +78,9 @@ interface EventFormModalProps {
   isCourse?: boolean;
   token?: string;
   onSuccess: () => void;
+  heading?: string;
+  saveRecord?: (record: any) => Promise<void>;
+  setup?: React.ReactNode;
 }
 
 export default function EventFormModal({
@@ -86,8 +89,10 @@ export default function EventFormModal({
   eventToEdit,
   isCourse: isCourseProp,
   token,
-  onSuccess
+  onSuccess, heading, saveRecord, setup
 }: EventFormModalProps) {
+  const [editorError, setEditorError] = useState('');
+  const savingRecord = React.useRef(false);
   // Primary event fields
   const [eventTitle, setEventTitle] = useState('');
   const [eventType, setEventType] = useState('Conference');
@@ -161,7 +166,7 @@ export default function EventFormModal({
   const [editingPageSlug, setEditingPageSlug] = useState<string | null>(null);
 
   // Active overall editor tab selection
-  const [activeEditorTab, setActiveEditorTab] = useState<'core' | 'admissions' | 'affiliations' | 'collab' | 'dossiers'>('core');
+  const [activeEditorTab, setActiveEditorTab] = useState<'core' | 'admissions' | 'affiliations' | 'collab' | 'dossiers' | 'setup'>(setup ? 'setup' : 'core');
   // Active dossier custom sub-tab selection
   const [activeSubTabSlug, setActiveSubTabSlug] = useState<string>('overview');
   // Temporary selection for selecting a new page type to add
@@ -615,7 +620,7 @@ export default function EventFormModal({
     } else {
       // Clear fields to defaults when creating new
       setEventTitle('');
-      setEventType('Conference');
+      setEventType(isCourseProp ? 'W2M Residential Course' : 'Conference');
       setCustomTypeInput('');
       setEventDates('');
       setEventLocation('');
@@ -662,7 +667,7 @@ export default function EventFormModal({
       setActiveSubTabSlug('overview');
     }
     // Default back to first tab on open
-    setActiveEditorTab('core');
+    setActiveEditorTab(setup ? 'setup' : 'core');
   }, [isOpen, eventToEdit]);
 
   // Sync page states whenever switching sub-tabs
@@ -1008,6 +1013,8 @@ export default function EventFormModal({
   // Submit complete details modification
   const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingRecord.current) return;
+    setEditorError('');
     const phaseError=validateParticipationPhases(actionPhases);
     if(phaseError){alert(phaseError);return;}
     if (!eventTitle) return;
@@ -1134,6 +1141,7 @@ export default function EventFormModal({
     };
 
     try {
+      if (saveRecord) { savingRecord.current = true; await saveRecord(savedEventObj); onSuccess(); return; }
       const url = eventToEdit ? `/api/events/${eventToEdit._id || eventToEdit.slug}?isCourse=${!!isCourseParam}` : `/api/events?isCourse=${!!isCourseParam}`;
       const method = eventToEdit ? 'PUT' : 'POST';
 
@@ -1155,8 +1163,9 @@ export default function EventFormModal({
       }
     } catch (err) {
       console.error(err);
-      alert("Operation failure connecting: " + String(err));
-    }
+      if (saveRecord) setEditorError((err as Error).message || 'The offering could not be saved.');
+      else alert("Operation failure connecting: " + String(err));
+    } finally { savingRecord.current = false; }
   };
 
   if (!isOpen) return null;
@@ -1167,12 +1176,12 @@ export default function EventFormModal({
       <div className="bg-white border-b-2 border-ink p-4 sm:p-5 shrink-0 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 select-none">
         <div>
           <span className="font-mono text-[9px] font-black uppercase tracking-widest text-brand-orange border border-brand-orange px-2 py-0.5 mb-1 inline-block">
-            {eventToEdit ? "CONFERENCE EDITOR MATRIX" : "CONFERENCE CREATOR MATRIX"}
+            {heading ? 'W2M Academy' : eventToEdit ? 'Edit offering' : 'New offering'}
           </span>
           <h2 className="font-serif text-xl sm:text-2xl font-black italic tracking-tight font-bold shrink truncate max-w-[50vw]">
-            {eventToEdit ? `Modify Event: ${eventTitle || 'Draft'}` : "Publish Dynamic Bulletin"}
+            {heading || (eventToEdit ? `Edit ${eventTitle || 'offering'}` : 'Create an offering')}
           </h2>
-          <p className="font-mono text-[8px] sm:text-[10px] text-ink/40 uppercase mt-0.5">Populate directories dynamically into global databases. Re-order chapters and coordinates.</p>
+
         </div>
         
         <div className="flex gap-2 leading-none self-stretch sm:self-auto shrink-0 font-mono">
@@ -1181,21 +1190,22 @@ export default function EventFormModal({
             onClick={onClose}
             className="flex-1 sm:flex-none px-3.5 py-2 border border-ink bg-paper text-[10px] font-bold uppercase tracking-wide cursor-pointer hover:bg-stone-50 select-none"
           >
-            Cancel Draft
+            Close editor
           </button>
-          <button
+          {activeEditorTab !== 'setup' && <button
             type="button"
             onClick={handleFormSubmit}
             className="flex-1 sm:flex-none px-5 py-2 bg-brand-orange border border-ink text-white font-serif font-black uppercase tracking-widest hover:bg-brand-acid hover:text-ink transition-all shadow-[2px_2px_0px_rgba(0,0,0,1)] hover:translate-y-[-1px] cursor-pointer select-none"
           >
-            {eventToEdit ? "Save Modifications 💾" : "Publish Agenda Event 🚀"}
-          </button>
+            {eventToEdit ? 'Save details' : 'Save offering'}
+          </button>}
         </div>
       </div>
 
       {/* STICKY TABS ACCESS BAR */}
       <div className="bg-zinc-100 border-b border-ink/40 p-2 shrink-0 flex flex-wrap gap-1.5 overflow-x-auto select-none">
         {[
+          ...(setup ? [{ id: 'setup', label: heading === 'Edit cohort' ? 'Cohort setup' : 'Program setup' }] : []),
           { id: 'core', label: '1. Core Details' },
           { id: 'admissions', label: '2. Admissions & Fees' },
           { id: 'affiliations', label: '3. Connections Graph' },
@@ -1222,7 +1232,9 @@ export default function EventFormModal({
 
       {/* SCROLLABLE MAIN FIELD MATRIX */}
       <div className="flex-1 overflow-y-auto p-4 sm:p-8 bg-paper">
-        <form onSubmit={handleFormSubmit} className="space-y-6 max-w-4xl mx-auto pb-16">
+        {editorError && <p className="max-w-4xl mx-auto" role="alert">{editorError}</p>}
+        {setup && <div hidden={activeEditorTab !== 'setup'} className="max-w-4xl mx-auto">{setup}</div>}
+        <form hidden={activeEditorTab === 'setup'} onSubmit={handleFormSubmit} className="space-y-6 max-w-4xl mx-auto pb-16">
           
           {/* PRIMARY METADATA */}
           {activeEditorTab === 'core' && (

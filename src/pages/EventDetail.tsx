@@ -581,9 +581,18 @@ export default function EventDetail() {
       setLoading(true);
       const isCourseParam = searchParams.get("isCourse") === "true";
       const res = await fetch(
-        `/api/events/${slug}${isCourseParam ? "?isCourse=true" : ""}`,
+        `/api/events/${encodeURIComponent(slug || '')}${isCourseParam ? "?isCourse=true" : ""}`,
+        { headers: token ? { Authorization: `Bearer ${token}` } : undefined },
       );
       const data = await res.json();
+      if (typeof data.redirect === 'string' && data.redirect.startsWith('/academy/')) {
+        const section = searchParams.get('section') || searchParams.get('tab');
+        const next = new URLSearchParams();
+        if (section) next.set('section', section === 'registration' ? 'apply' : section);
+        if (data.draft) next.set('preview', '1');
+        navigate(data.redirect + (next.size ? '?' + next : '') + window.location.hash, { replace: true });
+        return;
+      }
       if (data.event) {
         setEvent(data.event);
         if (data.event.modulesList && data.event.modulesList.length > 0) {
@@ -2531,8 +2540,10 @@ return (
                 onClick={handleEditEventClick}
                 className="h-10 px-5 border border-ink bg-brand-acid text-ink font-mono text-[10px] font-black uppercase tracking-widest flex items-center gap-2 hover:bg-ink hover:text-brand-acid transition-all cursor-pointer shadow-[3px_3px_0px_rgba(0,0,0,1)] hover:shadow-none hover:translate-x-[3px] hover:translate-y-[3px] font-bold"
               >
-                <Edit3 className="w-3.5 h-3.5" /> Edit Event
+                <Edit3 className="w-3.5 h-3.5" /> {event.isCourse || isResidentialCourse(event) ? 'Edit course' : 'Edit Event'}
               </button>
+              {['admin', 'superadmin'].includes(user?.role || '') && isResidentialCourse(event) && event._id &&
+                <Link className="action" to={'/admin?tab=certifications&kind=executive&convert=' + encodeURIComponent(event._id)}>Convert to multi-cohort program</Link>}
               <button
                 type="button"
                 onClick={() => {

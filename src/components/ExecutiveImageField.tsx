@@ -11,6 +11,7 @@ function ImageLibrary({ choose }: { choose: (url: string) => void }) {
   const [filter, setFilter] = useState('');
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const request = useRef<AbortController | null>(null);
   const failedPage = useRef('');
   async function load(cursor = '') {
@@ -19,6 +20,7 @@ function ImageLibrary({ choose }: { choose: (url: string) => void }) {
     request.current = controller;
     setBusy(true);
     setError('');
+    setNotice('');
     try {
       const query = cursor ? '?' + new URLSearchParams({ cursor }) : '';
       const response = await fetch('/api/cloudinary/images' + query, { signal: controller.signal }).catch(() => null);
@@ -27,6 +29,7 @@ function ImageLibrary({ choose }: { choose: (url: string) => void }) {
       if (controller.signal.aborted) return;
       setImages(current => cursor ? [...current, ...result.images.filter((image: LibraryImage) => !current.some(item => item.id === image.id))] : result.images);
       setNext(result.nextCursor || '');
+      setNotice(typeof result.notice === 'string' ? result.notice : '');
     } catch (failure) {
       if (controller.signal.aborted) return;
       failedPage.current = cursor;
@@ -51,7 +54,8 @@ function ImageLibrary({ choose }: { choose: (url: string) => void }) {
     </li>)}</ul>}
     {busy && <p role="status">Loading images…</p>}
     {error && <div><p role="alert">{error}</p><button type="button" onClick={() => load(failedPage.current)}>Try again</button></div>}
-    {!busy && !error && !visible.length && <p>{images.length ? 'No images shown match your search.' : 'No images are available in the library yet.'}</p>}
+    {!busy && !error && notice && <p role="status">{notice}</p>}
+    {!busy && !error && !notice && !visible.length && <p>{images.length ? 'No images shown match your search.' : 'No images are available in the library yet.'}</p>}
     {!!next && !error && <button type="button" disabled={busy} onClick={() => load(next)}>Load more images</button>}
   </div>;
 }

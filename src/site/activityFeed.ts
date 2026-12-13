@@ -12,7 +12,7 @@ export function buildActivities(data: Record<string,RecordData[]>, courseLink: (
     if (!cohort.startDate || cohort.status === 'Draft') continue;
     entries.push({ ...cohort, title: program.title + ' · ' + cohort.title, description: program.description, image: program.image,
       activityKey: 'executive:' + cohort.slug, sourceId: cohort.slug, activityKind: 'course', area: 'w2m',
-      status: getEffectiveStatus(cohort), date: cohort.startDate, sourceDate: cohort.startDate, link: cohortPath(program.slug, cohort.slug) });
+      status: getEffectiveStatus(cohort), date: cohort.startDate, sourceDate: cohort.startDate, link: cohortPath(program.slug, cohort.slug, program.kind) });
   }
   for(const event of data.events) {
     if(event.isCourse&&data.courses.some(c=>c.slug===event.slug))continue;

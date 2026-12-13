@@ -1,20 +1,35 @@
 import { dateBoundary, getEffectiveStatus } from './courseStatus';
+import { registrationAvailability, type ParticipationRecord } from './participation';
 
 export const executiveDirectory = '/academy/executive-development';
 export const executiveApi = '/api/lms/executive-programs';
 
-export const programPath = (slug: string) => executiveDirectory + '/' + encodeURIComponent(slug);
-export const cohortPath = (program: string, cohort: string) => programPath(program) + '/cohorts/' + encodeURIComponent(cohort);
+export type W2MProgramKind = 'executive' | 'residential';
+export const residentialProgramDirectory = '/academy/residential/programs';
+export const programPath = (slug: string, kind?: W2MProgramKind) => (kind === 'residential' ? residentialProgramDirectory : executiveDirectory) + '/' + encodeURIComponent(slug);
+export const cohortPath = (program: string, cohort: string, kind?: W2MProgramKind) => programPath(program, kind) + '/cohorts/' + encodeURIComponent(cohort);
 
 export type Organisation = { name: string; logo?: string; website?: string };
 export type ExecutiveInstructor = { name: string; role?: string; affiliation?: string; bio?: string; photo?: string; profile?: string };
+export type ExecutiveSection = {
+  slug: string; title: string; preview?: string; markdown?: string;
+  links?: { name: string; url: string }[];
+};
+export type W2MDossier = {
+  subPages?: { slug: string; title: string; type: string; content?: any; icon?: string; preview?: string }[];
+  registrationCard?: ParticipationRecord['registrationCard'] & { description?: string; paymentMarkdown?: string; paymentGatewayLink?: string; fees?: unknown[] };
+  longDescription?: string; image?: string; dates?: string; location?: string;
+  associatedCentres?: string[]; associatedProjects?: string[]; associatedPeople?: string[];
+  collaborators?: Organisation[]; sponsors?: Organisation[]; presenters?: { name: string; role?: string; affiliation?: string; photoUrl?: string; profileUrl?: string }[];
+  supportOfficeText?: string; supportOfficeEmail?: string;
+};
 export type ExecutiveProgram = {
   _id: string; __v: number; slug: string; title: string; description: string; status: string;
   pitch?: string; image?: string; imageAlt?: string; accent?: string; featured?: boolean;
   organiser: Organisation; partners: Organisation[]; instructors: ExecutiveInstructor[];
   audience?: string; outcomes?: string; credential?: string; curriculum?: string;
   delivery?: string; admissions?: string; faq?: string; contact?: string;
-  cohorts: ExecutiveCohort[];
+  cohorts: ExecutiveCohort[]; sections?: ExecutiveSection[]; kind?: W2MProgramKind; dossier?: W2MDossier;
 };
 export type CohortCourse = { courseId: string; isOptional: boolean; title?: string; slug?: string; credits?: number; description?: string };
 export type ExecutiveCohort = {
@@ -23,7 +38,7 @@ export type ExecutiveCohort = {
   registrationState: 'open' | 'closed'; opens?: string; closes?: string;
   application: 'codin' | 'organiser'; applicationUrl?: string;
   fee: number; paymentInstructions?: string; requiredCredits: number; requiredCoursesCount: number; courses: CohortCourse[];
-  copiedFrom?: string;
+  copiedFrom?: string; sections?: ExecutiveSection[]; dossier?: W2MDossier; legacyCourseSlug?: string;
 };
 
 export function cohortApplicationsOpen(cohort: ExecutiveCohort, now = Date.now()) {
@@ -31,7 +46,8 @@ export function cohortApplicationsOpen(cohort: ExecutiveCohort, now = Date.now()
   const closes = dateBoundary(cohort.closes, true);
   return getEffectiveStatus(cohort, now) !== 'Draft' && cohort.status !== 'Archived'
     && getEffectiveStatus(cohort, now) !== 'Completed' && cohort.registrationState === 'open'
-    && (opens === undefined || opens <= now) && (closes === undefined || closes >= now);
+    && (opens === undefined || opens <= now) && (closes === undefined || closes >= now)
+    && registrationAvailability({ ...cohort, registrationCard: cohort.dossier?.registrationCard }, undefined, now).allowed;
 }
 
 export function cohortReadiness(cohort: Pick<ExecutiveCohort, 'startDate' | 'endDate' | 'application' | 'applicationUrl' | 'courses'>, unpublishedCourses = 0) {

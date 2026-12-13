@@ -17,10 +17,11 @@ type Props<T extends RecordSection> = {
   glance?: ReactNode; mode?: 'atlas' | 'notebook'; activeSection?: string;
   onActiveSectionChange?: (slug: string) => void;
   embedded?: boolean; readerStyle?: CSSProperties;
+  readerClassName?: string; sidebar?: ReactNode; floatingAction?: ReactNode; mountAll?: boolean;
 };
 
 /** Controllers supply actual panels/actions; this component owns navigation, progressive mounting and motion only. */
-export default function RecordExperience<T extends RecordSection>({ title, sections: suppliedSections, renderSection, glance, mode = 'atlas', activeSection, onActiveSectionChange, embedded = false, readerStyle }: Props<T>) {
+export default function RecordExperience<T extends RecordSection>({ title, sections: suppliedSections, renderSection, glance, mode = 'atlas', activeSection, onActiveSectionChange, embedded = false, readerStyle, readerClassName = '', sidebar, floatingAction, mountAll = false }: Props<T>) {
   // Legacy records can repeat a built-in slug in custom sections. Keep both reachable without rewriting records.
   const occurrences = new Map<string, number>();
   const sections = suppliedSections.map(supplied => {
@@ -29,6 +30,7 @@ export default function RecordExperience<T extends RecordSection>({ title, secti
     const count = (occurrences.get(section.slug) || 0) + 1; occurrences.set(section.slug, count);
     return count === 1 ? section : { ...section, slug: `${section.slug}--${count}`, sourceSlug: section.slug };
   });
+  const atlasSections = sections.filter(section => section.atlas !== false);
   const [params, setParams] = useSearchParams(), location = useLocation(), labelId = useId();
   const requested = embedded ? '' : params.get('section') || params.get('tab') || (params.get('participate') === '1' ? sections.find(s => s.type === 'registration')?.slug : '');
   const requestedSection = sections.find(s => s.slug === requested);
@@ -84,6 +86,7 @@ export default function RecordExperience<T extends RecordSection>({ title, secti
       if (frame.current || suppress.current || closing.current) return;
       frame.current = requestAnimationFrame(() => {
         frame.current = 0;
+        if (suppress.current || closing.current) return;
         // A route change may detach the reader before passive effect cleanup cancels this frame.
         if(mode==='atlas'&&!root.current)return;
         const top = mode === 'atlas' ? root.current!.getBoundingClientRect().top + (root.current!.querySelector('.record-reader-toolbar')?.getBoundingClientRect().height || 0) + (innerWidth <= 1100 ? 100 : 30) : 150;
@@ -124,10 +127,10 @@ export default function RecordExperience<T extends RecordSection>({ title, secti
     }
     setOpen(false); updateURL(null); closing.current = false; source.current?.focus({ preventScroll: true });
   };
-  const reader = <div ref={root} hidden={!open} style={readerStyle} className={`record-reader ${embedded ? 'record-reader-embedded' : ''} ${mode === 'atlas' ? 'record-reader-expanded functional-page' : 'record-reader-notebook'}`} role={mode === 'atlas' ? 'dialog' : undefined} aria-modal={mode === 'atlas' ? true : undefined} aria-labelledby={labelId} onKeyDown={e => {
+  const reader = <div ref={root} hidden={!open} style={readerStyle} className={`record-reader ${embedded ? 'record-reader-embedded' : ''} ${mode === 'atlas' ? 'record-reader-expanded functional-page' : 'record-reader-notebook'} ${readerClassName}`} role={mode === 'atlas' ? 'dialog' : undefined} aria-modal={mode === 'atlas' ? true : undefined} aria-labelledby={labelId} onKeyDown={e => {
     // Nested forms/auth dialogs retain ownership of their keyboard handling.
     if (e.key === 'Escape' && !e.defaultPrevented && e.target === document.activeElement && mode === 'atlas') { e.preventDefault(); e.stopPropagation(); close(); }
-    if (e.key === 'Tab' && mode === 'atlas') { const focusable = [...root.current!.querySelectorAll<HTMLElement>('a[href],button,input,select,textarea,[tabindex="0"]')].filter(el => !el.closest('[hidden]') && !el.hasAttribute('disabled')); const first = focusable[0], last = focusable.at(-1); if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last?.focus(); } else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); } }
+    if (e.key === 'Tab' && mode === 'atlas') { const focusable = [...root.current!.querySelectorAll<HTMLElement>('a[href],button,input,select,textarea,summary,[tabindex="0"]')].filter(el => !el.closest('[hidden]') && !el.hasAttribute('disabled')); const first = focusable[0], last = focusable.at(-1); if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last?.focus(); } else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); } }
   }}>
     {mode === 'atlas' && <div className="record-reader-surface" ref={surface} aria-hidden="true"/>}
     <div className="record-reader-content" ref={content}>
@@ -135,12 +138,14 @@ export default function RecordExperience<T extends RecordSection>({ title, secti
       <div className="record-notebook-layout">
         <nav className="record-contents" aria-label="Page sections">{sections.map((s, i) => <a key={s.slug} href={`?${new URLSearchParams({ ...Object.fromEntries(params), section: s.slug })}`} aria-current={active === s.slug ? 'location' : undefined} onClick={e => { e.preventDefault(); jump(s.slug); }}><span>{String(i + 1).padStart(2, '0')}</span>{s.title}</a>)}</nav>
         <label className="record-section-select">Go to section<select value={active} onChange={e => jump(e.target.value)}>{sections.map(s => <option key={s.slug} value={s.slug}>{s.title}</option>)}</select></label>
-        <div className="record-chapters">{sections.map(s => <section key={s.slug} ref={el => { if (el) chapters.current.set(s.slug, el); else chapters.current.delete(s.slug); }} data-loaded={visited.has(s.slug) ? 'true' : undefined} className="record-chapter" aria-label={s.title}>
-          <h2 id={mode === 'notebook' && s.slug === initial ? labelId : undefined}>{s.title}</h2>{visited.has(s.slug) ? renderSection(s) : <div className="record-chapter-preview"><p>{s.preview || 'Continue reading this section.'}</p><button onClick={() => jump(s.slug)}>Read section ↓</button></div>}
+        <div className="record-chapters">{sections.map(s => <section key={s.slug} ref={el => { if (el) chapters.current.set(s.slug, el); else chapters.current.delete(s.slug); }} data-loaded={mountAll || visited.has(s.slug) ? 'true' : undefined} className="record-chapter" aria-label={s.title}>
+          <h2 id={mode === 'notebook' && s.slug === initial ? labelId : undefined}>{s.title}</h2>{mountAll || visited.has(s.slug) ? renderSection(s) : <div className="record-chapter-preview"><p>{s.preview || 'Continue reading this section.'}</p><button onClick={() => jump(s.slug)}>Read section ↓</button></div>}
         </section>)}</div>
-        {glance && <aside className="record-glance"><details open={typeof window === 'undefined' || window.innerWidth > 950}><summary>At a glance</summary><div>{glance}</div></details></aside>}
+        {sidebar && <aside className="record-glance" aria-label="Program at a glance">{sidebar}</aside>}
+        {!sidebar && glance && <aside className="record-glance"><details open={typeof window === 'undefined' || window.innerWidth > 950}><summary>At a glance</summary><div>{glance}</div></details></aside>}
       </div>
     </div>
+    {floatingAction}
   </div>;
-  return <div className="record-experience">{mode === 'atlas' && <div className={`record-atlas ${sections.length<=3?'record-atlas-compact':''}`} aria-label="Explore sections">{sections.map((s, i) => <button type="button" key={s.slug} data-record-section={s.slug} className={`record-atlas-card tone-${i % 4}`} aria-haspopup="dialog" onClick={e => { source.current = e.currentTarget; jump(s.slug); }}><small>{String(i + 1).padStart(2, '0')} / Explore</small><h2>{s.title}</h2><p>{preview(s)}</p><span>Open section ↗</span></button>)}</div>}{mode === 'atlas' ? hasOpened && (embedded ? reader : createPortal(reader, document.querySelector('.codin-site') || document.body)) : reader}</div>;
+  return <div className="record-experience">{mode === 'atlas' && <div className={`record-atlas ${atlasSections.length<=3?'record-atlas-compact':''}`} aria-label="Explore sections">{atlasSections.map((s, i) => <button type="button" key={s.slug} data-record-section={s.slug} className={`record-atlas-card tone-${i % 4}`} aria-haspopup="dialog" onClick={e => { source.current = e.currentTarget; jump(s.slug); }}><small>{String(i + 1).padStart(2, '0')} / Explore</small><h2>{s.title}</h2><p>{preview(s)}</p><span>Open section ↗</span></button>)}</div>}{mode === 'atlas' ? hasOpened && (embedded ? reader : createPortal(reader, document.querySelector('.codin-site') || document.body)) : reader}</div>;
 }

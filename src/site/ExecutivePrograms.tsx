@@ -1,4 +1,5 @@
 import { useEffect, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import ConnectedWriting from '../features/writing/ConnectedWriting';
@@ -6,13 +7,13 @@ import { getEffectiveStatus } from '../lib/courseStatus';
 import { useLifecycleNow } from '../lib/lifecycleClock';
 import { cohortApplicationsOpen, cohortPath, executiveApi, executiveDirectory, nextScheduledCohort, programPath, type ExecutiveCohort, type ExecutiveProgram, type Organisation } from '../lib/executivePrograms';
 import brandLogo from '../components/brand-logo.png';
-import { dateLabel, useSiteData } from './data';
+import { dateLabel, safeUrl, useSiteData } from './data';
 import { eventParticipationActions } from './eventParticipation';
 import { Arrow, Badge, Empty, Heading, Image, RichText, SmartLink } from './ui';
 import { learningHref } from './layout/learningAccess';
 import RecordExperience, { type RecordSection } from './layout/RecordExperience';
 import RecordContent from './layout/RecordContent';
-import ExecutiveLandingDetails, { ExecutiveFaculty } from './ExecutiveLandingDetails';
+import ExecutiveLandingDetails, { ExecutiveFaculty, executiveLandingSections } from './ExecutiveLandingDetails';
 import './theme/executive-programs.css';
 import './theme/executive-landing.css';
 
@@ -107,7 +108,7 @@ function CohortCards({ program, now, preview }: { program: ExecutiveProgram; now
   </article>) : <Empty>Cohort dates will be published here.</Empty>}</div>;
 }
 
-type Participant = { admissionStatus: string; paymentStatus: string; executiveCourses?: string[] };
+type Participant = { admissionStatus: string; paymentStatus: string; fee?: number; feeCategory?: string; executiveCourses?: string[] };
 
 function Apply({ program, cohort, preview }: { key?: string; program: ExecutiveProgram; cohort: ExecutiveCohort; preview?: boolean }) {
   const { user, setShowModal } = useAuth();
@@ -116,6 +117,7 @@ function Apply({ program, cohort, preview }: { key?: string; program: ExecutiveP
   const path = '/' + encodeURIComponent(program.slug) + '/cohorts/' + encodeURIComponent(cohort.slug);
   const [participant, setParticipant] = useState<Participant>();
   const [optional, setOptional] = useState<string[]>([]);
+  const [feeTier, setFeeTier] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -132,7 +134,7 @@ function Apply({ program, cohort, preview }: { key?: string; program: ExecutiveP
     if (!token) { setShowModal(true); return; }
     setBusy(true);
     setError('');
-    try { setParticipant((await executiveRequest<{ participant: Participant }>(path + '/apply', token, 'POST', { optional })).participant); }
+    try { setParticipant((await executiveRequest<{ participant: Participant }>(path + '/apply', token, 'POST', { optional, feeTier })).participant); }
     catch (failure) { setError((failure as Error).message); }
     finally { setBusy(false); }
   }
@@ -151,6 +153,7 @@ function Apply({ program, cohort, preview }: { key?: string; program: ExecutiveP
     {participant ? admitted ? <ul>{cohort.courses.filter(course => participant.executiveCourses?.includes(course.courseId)).map(course =>
       <li key={course.courseId}><Link to={learningHref(course.slug || '', 'course', 'academy')}>{course.title} <Arrow /></Link></li>)}</ul>
       : <><p role="status">{participant.admissionStatus === 'Pending' ? 'Application received. Admission is pending.' : 'Admission confirmed. Fee confirmation is pending.'}</p>
+        {participant.feeCategory && typeof participant.fee === 'number' && <p>{participant.feeCategory} · {feeLabel(participant.fee)}</p>}
         {participant.admissionStatus === 'Confirmed' && <>
           {(cohort.dossier?.registrationCard?.paymentMarkdown || cohort.paymentInstructions) && <RichText text={cohort.dossier?.registrationCard?.paymentMarkdown || cohort.paymentInstructions} />}
           {!preview && cohort.dossier?.registrationCard?.paymentGatewayLink && <SmartLink className="action" to={cohort.dossier.registrationCard.paymentGatewayLink}>Go to payment</SmartLink>}
@@ -158,6 +161,10 @@ function Apply({ program, cohort, preview }: { key?: string; program: ExecutiveP
       : !open ? (phaseLinks.length === 0 && <p>Applications are currently closed.</p>)
       : cohort.application === 'organiser' ? preview ? <button className="action" disabled>{card?.buttonText || `Apply with ${program.organiser.name}`} <Arrow /></button> : <SmartLink className="action" to={cohort.applicationUrl}>{card?.buttonText || `Apply with ${program.organiser.name}`} <Arrow /></SmartLink>
       : <form onSubmit={submit}>
+        {!!cohort.feeTiers?.length && <label>Fee tier<select required value={feeTier} onChange={event => setFeeTier(event.target.value)}>
+          <option value="">Choose a fee tier</option>
+          {cohort.feeTiers.map(tier => <option key={tier.label} value={tier.label}>{tier.label} · {feeLabel(tier.amount)}</option>)}
+        </select></label>}
         {cohort.courses.some(course => course.isOptional) && <fieldset><legend>Choose optional courses</legend>
           {cohort.courses.filter(course => course.isOptional).map(course => <label key={course.courseId}><input type="checkbox"
             checked={optional.includes(course.courseId)} onChange={event => setOptional(event.target.checked
@@ -223,7 +230,7 @@ export default function ExecutiveDetail() {
     const program = loaded.program;
     const previous = document.title;
     const cohort = program.cohorts.find(item => item.slug === cohortSlug);
-    document.title = [cohort?.title, program.title, program.organiser.name].filter(Boolean).join(' · ');
+    document.title = [program.title, cohort?.title, program.organiser.name].filter(Boolean).join(' · ');
     return () => { document.title = previous; };
   }, [loaded, loadKey, cohortSlug]);
   if (loaded?.key !== loadKey) return <p className="loading-state" role="status">Loading program…</p>;
@@ -243,10 +250,15 @@ function executiveExcerpt(value: string, length: number) {
   return text.length <= length ? text : text.slice(0, length).trimEnd() + '…';
 }
 
-function CourseOutline({ program, cohort }: { program: ExecutiveProgram; cohort: ExecutiveCohort }) {
+function CourseOutline({ program, cohort }: { program: ExecutiveProgram; cohort?: ExecutiveCohort }) {
+  const modules = program.landing?.curriculum?.filter(item => item.title.trim()) || [];
   return <>
     {program.curriculum && <RichText text={program.curriculum} />}
-    {!!cohort.courses.length && <ul className="executive-cohort-list">{cohort.courses.map(course => <li key={course.courseId}>
+    {!!modules.length && <ol className="executive-curriculum-list">{modules.map((module, index) =>
+      <li key={index}><div><h3>{module.title}</h3>{module.duration && <span>{module.duration}</span>}</div>
+        {module.description && <RichText text={module.description} />}</li>
+    )}</ol>}
+    {!!cohort?.courses.length && <ul className="executive-cohort-list">{cohort.courses.map(course => <li key={course.courseId}>
       <h3>{course.title}</h3><p>{course.isOptional ? 'Optional' : 'Required'} · {course.credits || 0} credits</p>
       {course.description && <RichText text={course.description} />}
     </li>)}</ul>}
@@ -271,15 +283,15 @@ function executiveChapters(program: ExecutiveProgram, cohort: ExecutiveCohort | 
   if (!shared.some(section => section.type === 'course_overview' && section.content?.description === description)) {
     addText('overview', cohort ? 'About this cohort' : 'Program overview', description);
   }
-  if (cohort) {
-    if ((cohort.courses.length || program.curriculum) && !chapters.some(section => section.slug === 'curriculum')) chapters.push({
-      slug: 'curriculum', title: 'Curriculum and courses', preview: cohort.courses.map(course => course.title).filter(Boolean).join(' · ') || program.curriculum,
+  if ((cohort?.courses.length || program.landing?.curriculum?.some(item => item.title.trim()) || program.curriculum?.trim())
+    && !chapters.some(section => section.slug === 'curriculum')) {
+    chapters.push({ slug: 'curriculum', title: 'Curriculum',
+      preview: (program.landing?.curriculum || []).map(item => item.title).filter(Boolean).join(' · ') ||
+        cohort?.courses.map(course => course.title).filter(Boolean).join(' · ') || program.curriculum,
       body: <CourseOutline program={program} cohort={cohort} />,
     });
-    if (!chapters.some(section => section.type === 'schedule' || section.slug === 'schedule')) addText('schedule', 'Schedule', cohort.schedule);
-  } else {
-    addText('curriculum', 'Curriculum', program.curriculum);
   }
+  if (cohort && !chapters.some(section => section.type === 'schedule' || section.slug === 'schedule')) addText('schedule', 'Schedule', cohort.schedule);
   if (cohort) {
     chapters.push({ slug: 'apply', type: 'registration', title: 'Applications',
       preview: [formatDates(cohort), cohort.closes && 'Apply by ' + dateLabel(cohort.closes)].filter(Boolean).join(' · '),
@@ -290,7 +302,15 @@ function executiveChapters(program: ExecutiveProgram, cohort: ExecutiveCohort | 
       preview: program.cohorts.slice(0, 3).map(item => [item.title, formatDates(item)].filter(Boolean).join(' · ')).join(' / ') || 'Dates will be posted here.',
       body: <CohortCards program={program.status === 'Published' ? program : { ...program, cohorts: program.cohorts.map(item => ({ ...item, registrationState: 'closed' })) }} now={now} preview={preview} /> });
   }
-  addText('contact', 'Contact', program.contact);
+  const contactEmail = dossier?.supportOfficeEmail || program.dossier?.supportOfficeEmail;
+  if (!chapters.some(section => section.slug === 'contact')) chapters.push({
+    slug: 'contact', title: 'Contact', preview: program.organiser.name,
+    body: <div className="dossier-reading">{program.contact && <RichText text={program.contact} />}
+      {contactEmail && <SmartLink to={'mailto:' + contactEmail}>{contactEmail}</SmartLink>}
+      {program.organiser.website && <p><SmartLink to={program.organiser.website}>{program.organiser.name} <Arrow /></SmartLink></p>}
+      {!contactEmail && !program.contact && !program.organiser.website && <SmartLink to="mailto:academy@diversity.org.in">Contact W2M Academy <Arrow /></SmartLink>}
+    </div>,
+  });
   const presenters = dossier?.presenters?.filter(person => !program.instructors.some(instructor =>
     instructor.name.trim().toLowerCase() === person.name?.trim().toLowerCase()));
   if (presenters?.length) chapters.push({ slug: 'presenters', title: 'Presenters', type: 'list', content: presenters });
@@ -322,7 +342,6 @@ export function ExecutiveProgramPage({ program, cohort, preview = false, inline 
   const { user } = useAuth();
   const { data } = useSiteData();
   const [params] = useSearchParams();
-  const { hash } = useLocation();
   const now = useLifecycleNow();
   const suffix = preview ? '?preview=1' : '';
   const canEdit = ['admin', 'superadmin'].includes(user?.role || '');
@@ -332,20 +351,13 @@ export function ExecutiveProgramPage({ program, cohort, preview = false, inline 
   const open = next && cohortApplicationsOpen(next, now) ? next : activeCohorts.find(item => cohortApplicationsOpen(item, now));
   const upcoming = activeCohorts.find(item => getEffectiveStatus(item, now) === 'Upcoming');
   const ongoing = activeCohorts.find(item => getEffectiveStatus(item, now) === 'Ongoing');
-  const title = (cohort ? cohort.title : program.title) || (cohort ? 'Untitled cohort' : 'Untitled program');
+  const title = program.title || 'Untitled program';
   const intro = program.pitch || executiveExcerpt(cohort?.description || program.description, 240);
   const brand = { '--executive-accent': program.accent || '#338477' } as CSSProperties;
   const readerStyle = { ...brand, '--site-nav-height': '0px' } as CSSProperties;
   const sectionLink = (slug: string) => '?' + new URLSearchParams({ ...Object.fromEntries(params), section: slug });
-  const applicationOpen = !!cohort && program.status === 'Published' && cohortApplicationsOpen(cohort, now);
   const heroImage = cohort?.dossier?.image || program.image;
   const highlights = (program.highlights || []).filter(item => item.label.trim() && item.value.trim());
-  const applicationLink = cohort
-    ? { to: sectionLink('apply'), section: 'apply', label: applicationOpen ? 'Apply now' : 'Application details' }
-    : open && !inline
-      ? { to: cohortPath(program.slug, open.slug, program.kind) + (preview ? '?preview=1&section=apply' : '?section=apply'),
-          label: next && next.slug !== open.slug ? 'Apply for ' + open.title : 'Apply now' }
-      : { to: sectionLink('cohorts'), section: 'cohorts', label: open ? 'Apply now' : 'View cohorts' };
   const partners = [...program.partners];
   for (const partner of cohort?.dossier?.collaborators || []) {
     if (![program.organiser, ...partners].some(item => item.name.trim().toLowerCase() === partner.name.trim().toLowerCase())) partners.push(partner);
@@ -354,9 +366,42 @@ export function ExecutiveProgramPage({ program, cohort, preview = false, inline 
     /^(codin|council for diversity and innovation(?: \(codin\))?)$/i.test(organisation.name));
   const highlightedCohort = cohort || next || upcoming || ongoing;
   const cohortLabel = cohort ? 'Cohort dates' : next ? 'Next cohort' : upcoming ? 'Upcoming cohort' : 'Current cohort';
-  const applyAction = <Link className="action" to={applicationLink.to} data-preview-section={applicationLink.section}>
-    {applicationLink.label} <Arrow />
-  </Link>;
+  const organiserCohort = activeCohorts.find(item => item.application === 'organiser' && item.applicationUrl &&
+    ['Upcoming', 'Ongoing'].includes(getEffectiveStatus(item, now)));
+  const primaryIntake = cohort || (next?.application === 'organiser' && next.applicationUrl ? next : open || organiserCohort || highlightedCohort);
+  const cohortsLink = <Link className="executive-secondary-action" data-preview-section="cohorts"
+    to={cohort ? programPath(program.slug, program.kind) + (preview ? '?preview=1&section=cohorts' : '?section=cohorts') : sectionLink('cohorts')}>View cohorts <Arrow /></Link>;
+  function applyButton(target: ExecutiveCohort | undefined) {
+    const external = program.status === 'Published' && target?.application === 'organiser' && ['Upcoming', 'Ongoing'].includes(getEffectiveStatus(target, now))
+      ? safeUrl(target.applicationUrl) : '';
+    const label = <>Apply now <Arrow /></>;
+    if (external) return preview ? <button className="action executive-apply-button" type="button" disabled>{label}</button>
+      : <SmartLink className="action executive-apply-button" to={external}>{label}</SmartLink>;
+    const section = cohort || (target && !inline) ? 'apply' : 'cohorts';
+    const to = target && !cohort && !inline
+      ? cohortPath(program.slug, target.slug, program.kind) + (preview ? '?preview=1&section=apply' : '?section=apply')
+      : sectionLink(section);
+    return <Link className="action executive-apply-button" to={to} data-preview-section={section}>{label}</Link>;
+  }
+  const applyAction = applyButton(primaryIntake);
+  const detailsProps = { program, cohort, referenceCohort: highlightedCohort || open, application: applyButton(highlightedCohort || open), cohortsLink };
+  const extraChapters: ExecutiveChapter[] = executiveLandingSections(program, detailsProps.referenceCohort).map(({ slug, title }) => ({
+    slug, title, atlas: false,
+    body: slug === 'instructors' ? <ExecutiveFaculty instructors={program.instructors} inReader />
+      : <ExecutiveLandingDetails {...detailsProps} chapter={slug} />,
+  }));
+  const chapters = [...extraChapters, ...executiveChapters(program, cohort, now, preview, data)];
+  const floatingApply = !preview && <div className="executive-floating-apply" style={brand}>{applyAction}</div>;
+  const readerSidebar = <div className="executive-reader-summary">
+    {heroImage && <Image src={heroImage} alt={heroImage === program.image ? program.imageAlt || '' : ''} />}
+    <p>{program.organiser.name}</p><h3>{title}</h3>
+    {cohort && <p>{cohort.title}</p>}
+    <div className="executive-reader-actions">{applyAction}
+      <Link className="executive-secondary-action" to={sectionLink('contact')} data-preview-section="contact">Contact <Arrow /></Link>
+    </div>
+    {!!highlights.length && <div><h4>Course highlights</h4><dl>{highlights.map((item, index) =>
+      <div key={index}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}</dl></div>}
+  </div>;
   return <div className="executive-site" style={brand}
     onClickCapture={inline ? event => {
       const link = (event.target as HTMLElement).closest('a');
@@ -377,6 +422,7 @@ export function ExecutiveProgramPage({ program, cohort, preview = false, inline 
         root.querySelector<HTMLButtonElement>('[data-record-section="' + CSS.escape(link.dataset.previewSection) + '"]')?.click();
       }
     } : undefined}>
+    {floatingApply && createPortal(floatingApply, document.querySelector('.codin-site') || document.body)}
     {preview && <div className="executive-preview-banner">{inline ? 'Preview of your unsaved edits. Applications are disabled here.' : 'Preview of the saved page. Applications are disabled here.'}
       {!inline && <Link to={editExecutive(program.slug, cohort?.slug)}>Back to editor</Link>}</div>}
     <header className="executive-header">
@@ -395,8 +441,9 @@ export function ExecutiveProgramPage({ program, cohort, preview = false, inline 
     </header>
     <section className="executive-hero" id="program-overview">
       <div className="executive-hero-copy">
-        <p className="eyebrow">{cohort ? program.title : program.kind === 'residential' ? 'W2M Residential Program' : 'Executive Development Program'}</p>
+        <p className="eyebrow">{program.kind === 'residential' ? 'W2M Residential Program' : 'Executive Development Program'}</p>
         <h1>{title}</h1>
+        {cohort?.title && <p className="executive-hero-cohort">{cohort.title}</p>}
         {intro && <div className="executive-hero-intro"><RichText text={intro} /></div>}
         <div className="executive-hero-actions">
           {applyAction}
@@ -416,13 +463,12 @@ export function ExecutiveProgramPage({ program, cohort, preview = false, inline 
     </section>
     <ExecutiveFaculty instructors={program.instructors} />
     <div id="course-details">
-      <ExecutiveLandingDetails program={program} cohort={cohort} referenceCohort={cohort || open || highlightedCohort} application={applyAction}
-        inline={inline} requested={hash.slice(1) || params.get('section') || params.get('tab')} />
+      <ExecutiveLandingDetails {...detailsProps} />
     </div>
     <section className="executive-section-index" id="sections" aria-label={cohort ? 'Explore the cohort' : 'Explore the program'}>
-      <h2>{cohort ? 'Explore this cohort' : 'Explore the program'}</h2>
-      <RecordExperience key={cohort?.slug || 'program'} title={title} sections={executiveChapters(program, cohort, now, preview, data)} embedded={inline}
-        readerStyle={readerStyle} renderSection={section => section.body || <RecordContent section={section} />} />
+      <h2>{cohort ? 'Cohort details' : 'Program details'}</h2>
+      <RecordExperience key={cohort?.slug || 'program'} title={title} sections={chapters} embedded={inline}
+        readerStyle={readerStyle} readerClassName="executive-program-reader" sidebar={readerSidebar} floatingAction={floatingApply} mountAll renderSection={section => section.body || <RecordContent section={section} />} />
     </section>
     <footer className="executive-footer"><Mark organisation={program.organiser} />
       <Link to={program.kind === 'residential' ? '/academy/residential' : executiveDirectory}>W2M Academy · {program.kind === 'residential' ? 'Residential Courses' : 'Executive Development Programs'}</Link>

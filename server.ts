@@ -551,6 +551,7 @@ const registrationSchema = new mongoose.Schema({
   email: { type: String, required: true },
   name: { type: String },
   affiliation: { type: String },
+  feeCategory: { type: String },
   fee: { type: Number, default: 0 },
   amountPaid: { type: Number, default: 0 },
   paymentStatus: { type: String, enum: ['Pending', 'Confirmed'], default: 'Pending' },

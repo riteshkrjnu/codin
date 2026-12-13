@@ -13,7 +13,7 @@ import { cohortApplicationsOpen, cohortPath, cohortReadiness, courseModes, execu
 import { ExecutiveProgramPage, editExecutive, executiveManage, executiveRequest, manageExecutiveCohorts } from '../site/ExecutivePrograms';
 
 type CourseOption = { _id: string; __v?: number; title: string; slug: string; status: string; description?: string; credits?: number; storedStatus?: string; publicationState?: string; executiveCohortId?: string; deleted?: boolean; linkedCerts?: unknown[]; certIds?: unknown[] };
-type Participant = { _id: string; name: string; email: string; admissionStatus: string; paymentStatus: string; executiveCourses?: string[] };
+type Participant = { _id: string; name: string; email: string; admissionStatus: string; paymentStatus: string; fee?: number; feeCategory?: string; executiveCourses?: string[] };
 
 const blankProgram: ExecutiveProgram = {
   _id: '', __v: 0, slug: '', title: '', description: '', status: 'Draft', organiser: { name: '' },
@@ -225,8 +225,19 @@ function CohortForm({ initial, program, courses, submit, busy, draftKey }: {
         <option value="closed">Closed</option><option value="open">Open</option></select></label>}
       <Field label="Applications open" type="date" value={form.opens} onChange={opens => setForm({ ...form, opens })} />
       <Field label="Applications close" type="date" value={form.closes} onChange={closes => setForm({ ...form, closes })} />
-      <Field label="Cohort fee (INR)" type="number" value={form.fee} onChange={fee => setForm({ ...form, fee: Number(fee) })} />
-      {form.application === 'codin' && !!form.fee && <RichTextField label="Payment instructions" value={form.paymentInstructions} onBusy={updateUploads}
+      <fieldset><legend>Fee tiers</legend>
+        <p>Add a name and price for each tier. CoDIN applicants choose a tier when applying.</p>
+        {(form.feeTiers || []).map((tier, index, tiers) => <div className="executive-editor-row" key={index}>
+          <Field label={`Tier ${index + 1} name`} value={tier.label} required onChange={label =>
+            setForm({ ...form, feeTiers: tiers.map((item, position) => position === index ? { ...item, label } : item) })} />
+          <Field label={`Tier ${index + 1} amount (INR)`} type="number" value={tier.amount} required onChange={amount =>
+            setForm({ ...form, feeTiers: tiers.map((item, position) => position === index ? { ...item, amount: Number(amount) } : item) })} />
+          <button type="button" onClick={() => setForm({ ...form, feeTiers: tiers.filter((_, position) => position !== index) })}>Remove tier</button>
+        </div>)}
+        <button type="button" onClick={() => setForm({ ...form, feeTiers: [...(form.feeTiers || []), { label: '', amount: 0 }] })}>Add fee tier</button>
+      </fieldset>
+      <Field label="Cohort fee (INR)"  type="number" value={form.fee} onChange={fee => setForm({ ...form, fee: Number(fee) })} />
+      {form.application === 'codin' && (form.fee > 0 || form.feeTiers?.some(tier => tier.amount > 0)) && <RichTextField label="Payment instructions" value={form.paymentInstructions} onBusy={updateUploads}
         onChange={paymentInstructions => setForm(current => ({ ...current, paymentInstructions,
           ...(current.dossier?.registrationCard ? { dossier: { ...current.dossier,
             registrationCard: { ...current.dossier.registrationCard, paymentMarkdown: paymentInstructions } } } : {}),
@@ -256,7 +267,7 @@ function selection(courses: CohortCourse[], id: string) {
 function Participants({ program, cohort, token }: { key?: string; program: ExecutiveProgram; cohort: ExecutiveCohort; token: string }) {
   const path = '/' + encodeURIComponent(program.slug) + '/cohorts/' + encodeURIComponent(cohort.slug) + '/participants';
   const [people, setPeople] = useState<Participant[]>([]);
-  const [person, setPerson] = useState({ email: '', name: '', paymentConfirmed: false, optional: [] as string[] });
+  const [person, setPerson] = useState({ email: '', name: '', feeTier: '', paymentConfirmed: false, optional: [] as string[] });
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -279,15 +290,19 @@ function Participants({ program, cohort, token }: { key?: string; program: Execu
   return <section className="executive-editor">
     <h3>Cohort participants</h3>
     {people.map(item => <div className="executive-editor-row" key={item._id}>
-      <span>{item.name} · {item.email} · Admission {item.admissionStatus.toLowerCase()} · Payment {item.paymentStatus.toLowerCase()}</span>
+      <span>{item.name} · {item.email} · Admission {item.admissionStatus.toLowerCase()} · Payment {item.paymentStatus.toLowerCase()}{item.feeCategory && ' · ' + item.feeCategory}</span>
       <button type="button" onClick={() => setPerson({
-        email: item.email, name: item.name, paymentConfirmed: item.paymentStatus === 'Confirmed',
+        email: item.email, name: item.name, feeTier: cohort.feeTiers?.some(tier => tier.label === item.feeCategory) ? item.feeCategory || '' : '', paymentConfirmed: item.paymentStatus === 'Confirmed',
         optional: cohort.courses.filter(course => course.isOptional && item.executiveCourses?.includes(course.courseId)).map(course => course.courseId),
       })}>Select participant</button></div>)}
     <form onSubmit={submit} className="executive-editor">
       <Field label="Participant email" type="email" required value={person.email} onChange={email => setPerson({ ...person, email })} />
       <Field label="Participant name" value={person.name} onChange={name => setPerson({ ...person, name })} />
-      {!!cohort.fee && <label className="executive-check"><input type="checkbox" checked={person.paymentConfirmed}
+      {!!cohort.feeTiers?.length && <label>Participant fee tier<select value={person.feeTier} onChange={event => setPerson({ ...person, feeTier: event.target.value, paymentConfirmed: false })}>
+        <option value="">Use recorded or base fee</option>
+        {cohort.feeTiers.map(tier => <option key={tier.label} value={tier.label}>{tier.label} · ₹{tier.amount.toLocaleString('en-IN')}</option>)}
+      </select></label>}
+      {(cohort.fee > 0 || cohort.feeTiers?.some(tier => tier.amount > 0) || people.some(item => item.email === person.email && (item.fee || 0) > 0)) && <label className="executive-check"><input type="checkbox" checked={person.paymentConfirmed}
         onChange={event => setPerson({ ...person, paymentConfirmed: event.target.checked })} /> Fee confirmed by the organizer</label>}
       {cohort.courses.filter(course => course.isOptional).map(course => <label key={course.courseId} className="executive-check">
         <input type="checkbox" checked={person.optional.includes(course.courseId)} onChange={event => setPerson({ ...person, optional: event.target.checked

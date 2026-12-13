@@ -192,6 +192,7 @@ test('HTTP content, access, revision, feed and session regression suite', {skip:
           sampleImage: 'https://res.cloudinary.com/demo/image/upload/sample-certificate.png' },
           { title: 'Workshop certificate', issuer: 'Field Institute', criteria: 'Attend the workshop.' },
           { title: '', issuer: 'Ignore incomplete entry' }],
+        curriculum: [{ title: 'Research design', duration: 'Week 1', description: 'Develop a field plan.' }],
         delivery: [{ title: 'Kickoff', format: 'Online', timing: 'Week 1', description: 'Set project goals.' }],
         inclusions: [{ title: 'Learning materials' }],
         questions: [{ question: 'Are workshops recorded?', answer: '**Yes**, when consent permits.' }, { question: 'Unanswered' }],
@@ -223,6 +224,7 @@ test('HTTP content, access, revision, feed and session regression suite', {skip:
     assert.deepEqual(publicProgram.landing.outcomes, programPayload.landing.outcomes);
     assert.deepEqual(publicProgram.landing.qualifications, programPayload.landing.qualifications);
     assert.deepEqual(publicProgram.landing.awards, programPayload.landing.awards.slice(0, 2));
+    assert.deepEqual(publicProgram.landing.curriculum, programPayload.landing.curriculum);
     assert.deepEqual(publicProgram.landing.delivery, programPayload.landing.delivery);
     assert.deepEqual(publicProgram.landing.inclusions, programPayload.landing.inclusions);
     assert.deepEqual(publicProgram.landing.questions, [programPayload.landing.questions[0]]);
@@ -237,6 +239,7 @@ test('HTTP content, access, revision, feed and session regression suite', {skip:
     const cohortPayload = {
       title: 'First cohort', status: 'Published', startDate: '2099-01-03', endDate: '2099-01-10',
       application: 'codin', registrationState: 'open', fee: 0, requiredCredits: 2, requiredCoursesCount: 1,
+      feeTiers: [{ label: 'Standard', amount: 7500 }, { label: 'Community', amount: 0 }],
       closes: '2099-01-02', deliveryFormat: 'Blended', location: 'Field Institute',
       sections: [{ slug: 'extra-bring', title: 'Bring to class', markdown: 'A field notebook.' }],
       dossier: { subPages: [{ slug: 'registration', title: 'Registration', type: 'registration',
@@ -259,17 +262,22 @@ test('HTTP content, access, revision, feed and session regression suite', {skip:
     assert.equal(publicCohortSummary.location, 'Field Institute');
     assert.equal(publicCohortSummary.closes, '2099-01-02');
     assert.equal(publicCohortSummary.fee, 0);
+    assert.deepEqual(publicCohortSummary.feeTiers, cohortPayload.feeTiers);
     assert.deepEqual(publicCohortSummary.dossier.registrationCard.fees, [{ category: 'Community fellows', fee: 'Complimentary' }]);
     assert.deepEqual((await request(programUrl, 'GET', undefined, '')).data.program.sections, programSections);
     const publicCohort = (await request(firstUrl, 'GET', undefined, '')).data.program.cohorts.find((item: any) => item.slug === first.slug);
     assert.equal(publicCohort.sections[0].title, 'Bring to class');
     assert.equal((await request('/courses/qa-executive-course', 'GET', undefined, '')).status, 404);
     assert.equal((await request('/enroll', 'POST', { slug: 'qa-executive-course' }, studentToken)).status, 403);
-    const submitted = await request(firstUrl + '/apply', 'POST', { optional: [] }, studentToken);
+    assert.equal((await request(firstUrl + '/apply', 'POST', { feeTier: 'Unknown' }, studentToken)).status, 400);
+    const submitted = await request(firstUrl + '/apply', 'POST', { optional: [], feeTier: 'Standard' }, studentToken);
+    assert.equal(submitted.data.participant.fee, 7500);
+    assert.equal(submitted.data.participant.feeCategory, 'Standard');
+    assert.equal(submitted.data.participant.paymentStatus, 'Pending');
     assert.equal(submitted.status, 200, JSON.stringify(submitted.data));
     assert.equal(submitted.data.participant.admissionStatus, 'Pending');
     assert.equal((await request('/courses/qa-executive-course/access', 'GET', undefined, studentToken)).data.hasAccess, false);
-    assert.equal((await request(firstUrl + '/participants', 'POST', { email: 'student@example.invalid' })).status, 200);
+    assert.equal((await request(firstUrl + '/participants', 'POST', { email: 'student@example.invalid', paymentConfirmed: true })).status, 200);
     assert.equal((await request('/courses/qa-executive-course/access', 'GET', undefined, studentToken)).data.hasAccess, true);
     assert.equal((await request('/courses/qa-executive-course', 'GET', undefined, studentToken)).data.course.modulesList[0].materials[0].text, 'Private learning guide');
 
@@ -290,6 +298,9 @@ test('HTTP content, access, revision, feed and session regression suite', {skip:
     assert.equal((await request('/courses/' + copiedCourse?._id, 'PUT', { status: 'Published', __v: copiedCourse?.__v })).status, 200);
     assert.equal((await request(secondUrl, 'PUT', { ...second, status: 'Published', registrationState: 'open' })).status, 200);
     assert.equal((await request(secondUrl + '/apply', 'POST', {}, studentToken)).status, 403);
+    const externalSummary = (await request(programUrl, 'GET', undefined, '')).data.program.cohorts.find((item: any) => item.slug === second.slug);
+    assert.equal(externalSummary.applicationUrl, copyPayload.applicationUrl);
+    assert.equal(externalSummary.application, 'organiser');
     const addedParticipant = await request(secondUrl + '/participants', 'POST', { email: 'student@example.invalid' });
     assert.equal(addedParticipant.status, 200, JSON.stringify(addedParticipant.data));
     assert.equal((await request('/courses/' + copiedCourse?.slug + '/access', 'GET', undefined, studentToken)).data.hasAccess, true);

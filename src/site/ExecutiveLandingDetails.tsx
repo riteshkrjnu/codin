@@ -1,6 +1,7 @@
-import { useEffect, type ReactNode } from 'react';
-import { Award } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { Award, Check, Users } from 'lucide-react';
 import { Arrow, Image, RichText, SmartLink } from './ui';
+import { dateLabel } from './data';
 import type { ExecutiveCohort, ExecutiveInstructor, ExecutiveProgram } from '../lib/executivePrograms';
 
 function listTopics(text = '') {
@@ -21,11 +22,11 @@ function headingQuestions(text = '') {
   return questions.every(item => item.question && item.answer) ? questions : [];
 }
 
-export function ExecutiveFaculty({ instructors }: { instructors: ExecutiveInstructor[] }) {
+export function ExecutiveFaculty({ instructors, inReader }: { instructors: ExecutiveInstructor[]; inReader?: boolean }) {
   const faculty = instructors.filter(person => person.name.trim());
   if (!faculty.length) return null;
-  return <section className="executive-faculty" id="instructors" aria-labelledby="executive-instructors-heading">
-    <h2 id="executive-instructors-heading">Program instructors</h2>
+  return <section className="executive-faculty" id={inReader ? undefined : "instructors"}>
+    {!inReader && <h2>Program instructors</h2>}
     <ul className="executive-faculty-list">
       {faculty.map((person, index) => {
         const initials = person.name.trim().split(/\s+/).slice(0, 2).map(word => [...word][0]).join('').toLocaleUpperCase();
@@ -41,20 +42,14 @@ export function ExecutiveFaculty({ instructors }: { instructors: ExecutiveInstru
               {person.affiliation && <p className="executive-faculty-affiliation">{person.affiliation}</p>}
             </div>
           </div>
-          {person.bio?.trim() && <details className="executive-faculty-bio">
-            <summary aria-label={'Read biography of ' + person.name}>Read biography</summary>
-            <RichText text={person.bio} />
-          </details>}
+          {person.bio?.trim() && <div className="executive-faculty-bio"><RichText text={person.bio} /></div>}
         </li>;
       })}
     </ul>
   </section>;
 }
 
-export default function ExecutiveLandingDetails({ program, cohort, referenceCohort, application, requested, inline }: {
-  program: ExecutiveProgram; cohort?: ExecutiveCohort; referenceCohort?: ExecutiveCohort;
-  application: ReactNode; requested?: string | null; inline?: boolean;
-}) {
+function landingContent(program: ExecutiveProgram, referenceCohort?: ExecutiveCohort) {
   const landing = program.landing || {};
   const audiences = landing.audiences?.length ? landing.audiences : listTopics(program.audience);
   const outcomes = landing.outcomes?.length ? landing.outcomes : listTopics(program.outcomes);
@@ -65,65 +60,74 @@ export default function ExecutiveLandingDetails({ program, cohort, referenceCoho
   const venue = referenceCohort?.location;
   const feeDossier = referenceCohort?.dossier || program.dossier;
   const registration = feeDossier?.subPages?.find(section => section.type === 'registration');
-  const feeRows: { category: string; fee: string }[] = (Array.isArray(registration?.content?.fees)
-    ? registration.content.fees : feeDossier?.registrationCard?.fees || []).filter(item => item?.category && item?.fee);
+  const feeRows: { category: string; fee: string }[] = referenceCohort?.feeTiers?.length
+    ? referenceCohort.feeTiers.filter(tier => tier.label.trim()).map(tier => ({ category: tier.label, fee: tier.amount ? '₹' + tier.amount.toLocaleString('en-IN') : 'Free' }))
+    : (Array.isArray(registration?.content?.fees) ? registration.content.fees : feeDossier?.registrationCard?.fees || [])
+      .filter(item => item?.category && item?.fee);
   const price = typeof referenceCohort?.fee === 'number' && !feeRows.length
     ? (referenceCohort.fee ? '₹' + referenceCohort.fee.toLocaleString('en-IN') : 'Free') : '';
   const qualificationsVisible = !!(requirements.length || program.qualifications?.trim());
   const awardsVisible = !!(awards.length || program.credential?.trim());
-  const audienceVisible = !!(audiences.length || program.audience || qualificationsVisible);
+  const audienceVisible = !!(audiences.length || program.audience);
   const outcomesVisible = !!(outcomes.length || program.outcomes);
   const deliveryVisible = !!(mode || venue || landing.delivery?.length || program.delivery);
-  const feesVisible = !!(price || feeRows.length || landing.inclusions?.length || program.admissions);
+  const feesVisible = !!(price || feeRows.length || landing.inclusions?.length || program.admissions || referenceCohort?.startDate);
   const faqVisible = !!(questions.length || program.faq);
   const sections = [
     [audienceVisible, 'audience', 'Who’s it for?'],
     [outcomesVisible, 'outcomes', 'What you’ll learn'],
+    [qualificationsVisible, 'qualifications', 'Qualifications'],
     [awardsVisible, 'credential', 'Awarded credentials'],
     [deliveryVisible, 'delivery', 'Course mode'],
     [feesVisible, 'admissions', 'Fee details'],
-    [program.instructors.some(person => person.name.trim()), 'instructors', 'Instructors'],
+    [program.instructors.some(person => person.name.trim()), 'instructors', 'Program instructors'],
     [faqVisible, 'faq', 'FAQ'],
   ] as const;
 
-  useEffect(() => {
-    if (inline || !requested || !sections.some(([visible, id]) => visible && id === requested)) return;
-    const frame = requestAnimationFrame(() => document.getElementById(requested)?.scrollIntoView({ block: 'start' }));
-    return () => cancelAnimationFrame(frame);
-  }, [requested, inline, program, referenceCohort]);
+  return { landing, audiences, outcomes, requirements, awards, questions, mode, venue, feeRows, price, sections };
+}
 
+export function executiveLandingSections(program: ExecutiveProgram, cohort?: ExecutiveCohort) {
+  return landingContent(program, cohort).sections.filter(([visible]) => visible).map(([, slug, title]) => ({ slug, title }));
+}
+
+export default function ExecutiveLandingDetails({ program, cohort, referenceCohort, application, cohortsLink, chapter }: {
+  program: ExecutiveProgram; cohort?: ExecutiveCohort; referenceCohort?: ExecutiveCohort;
+  application: ReactNode; cohortsLink: ReactNode; chapter?: string;
+}) {
+  const { landing, sections, audiences, outcomes, requirements, awards, questions, mode, venue, feeRows, price } = landingContent(program, referenceCohort);
+  const show = (id: string) => (!chapter || chapter === id) && sections.some(([visible, slug]) => visible && slug === id);
+  const id = (slug: string) => chapter ? undefined : slug;
   if (!sections.some(([visible]) => visible)) return null;
-  return <div className="executive-landing-details">
-    <nav className="executive-section-links" aria-label="On this page">
-      {sections.filter(([visible]) => visible).map(([, id, label]) => <a key={id} href={'#' + id}>{label}</a>)}
-      <a href="#sections">More program details</a>
-    </nav>
-    {(audienceVisible || outcomesVisible) && <div className="executive-fit-layout">
-      {audienceVisible && <section id="audience" aria-labelledby="executive-audience-heading">
-        <h2 id="executive-audience-heading">Who’s it for?</h2>
+  return <div className={'executive-landing-details' + (chapter ? ' executive-reader-chapter' : '')}>
+    {(show('audience') || show('outcomes')) && <div className="executive-fit-layout">
+      {show('audience') && <section id={id('audience')}>
+        {!chapter && <h2>Who’s it for?</h2>}
         {audiences.length ? <dl className="executive-audiences">
-          {audiences.map((item, index) => <div key={index}><dt><RichText text={item.title} /></dt>
+          {audiences.map((item, index) => <div key={index}><dt><Users size={19} aria-hidden="true" /><RichText text={item.title} /></dt>
             {item.description && <dd><RichText text={item.description} /></dd>}</div>)}
         </dl> : program.audience && <RichText text={program.audience} />}
-        {qualificationsVisible && <div className="executive-qualifications">
-          <h3>Qualifications</h3>
-          {!!requirements.length && <ul className="executive-requirements">{requirements.map((item, index) => <li key={index}>
-            <strong>{item.title}</strong>{item.description && <RichText text={item.description} />}
-          </li>)}</ul>}
-          {program.qualifications?.trim() && <RichText text={program.qualifications} />}
-        </div>}
       </section>}
-      {outcomesVisible && <section id="outcomes" aria-labelledby="executive-outcomes-heading">
-        <h2 id="executive-outcomes-heading">What you’ll learn</h2>
+      {show('outcomes') && <section id={id('outcomes')}>
+        {!chapter && <h2>What you’ll learn</h2>}
         {outcomes.length ? <ul className="executive-outcomes">
-          {outcomes.map((item, index) => <li key={index}><div className="executive-outcome-name"><RichText text={item.title} /></div>
+          {outcomes.map((item, index) => <li key={index}><div className="executive-outcome-name"><Check size={19} aria-hidden="true" /><RichText text={item.title} /></div>
             {item.description && <RichText text={item.description} />}</li>)}
         </ul> : <RichText text={program.outcomes} />}
       </section>}
     </div>}
-    {awardsVisible && <section className="executive-awards" id="credential" aria-labelledby="executive-awards-heading">
-      <div className="executive-awards-header"><Award aria-hidden="true" strokeWidth={1.45} />
-        <h2 id="executive-awards-heading">Awarded credentials</h2></div>
+    {show('qualifications') && <section className="executive-qualifications" id={id('qualifications')}>
+      {!chapter && <h2>Qualifications</h2>}
+      <div>
+        {!!requirements.length && <ul className="executive-requirements">{requirements.map((item, index) => <li key={index}>
+          <strong>{item.title}</strong>{item.description && <RichText text={item.description} />}
+        </li>)}</ul>}
+        {program.qualifications?.trim() && <RichText text={program.qualifications} />}
+      </div>
+    </section>}
+    {show('credential') && <section className="executive-awards" id={id('credential')}>
+      {!chapter && <div className="executive-awards-header"><Award aria-hidden="true" strokeWidth={1.45} />
+        <h2>Awarded credentials</h2></div>}
       <div className="executive-awards-content">
         {!!awards.length && <ul>{awards.map((item, index) => <li key={index} className={item.sampleImage ? 'executive-award-with-sample' : undefined}>
           <div>
@@ -141,9 +145,9 @@ export default function ExecutiveLandingDetails({ program, cohort, referenceCoho
         {program.credential?.trim() && <RichText text={program.credential} />}
       </div>
     </section>}
-    {deliveryVisible && <section className="executive-delivery-layout" id="delivery" aria-labelledby="executive-delivery-heading">
+    {show('delivery') && <section className="executive-delivery-layout" id={id('delivery')}>
       <div className="executive-delivery-intro">
-        <h2 id="executive-delivery-heading">Course mode</h2>
+        {!chapter && <h2>Course mode</h2>}
         {(mode || venue) && <dl>{mode && <div><dt>Format</dt><dd>{mode}</dd></div>}{venue && <div><dt>Location</dt><dd>{venue}</dd></div>}</dl>}
         {program.delivery && <RichText text={program.delivery} />}
       </div>
@@ -154,24 +158,28 @@ export default function ExecutiveLandingDetails({ program, cohort, referenceCoho
         </li>)}
       </ol>}
     </section>}
-    {feesVisible && <section className="executive-fee-layout" id="admissions" aria-labelledby="executive-fees-heading">
+    {show('admissions') && <section className="executive-fee-layout" id={id('admissions')}>
       <div className="executive-fee-amount">
-        <h2 id="executive-fees-heading">Fee details</h2>
+        {!chapter && <h2>Fee details</h2>}
         {!cohort && referenceCohort?.title && <p>{referenceCohort.title}</p>}
         {price && <p className="executive-fee-figure">{price}</p>}
         {!!feeRows.length && <table>
           <thead><tr><th scope="col">Category</th><th scope="col">Fee</th></tr></thead>
           <tbody>{feeRows.map((item, index) => <tr key={index}><td>{item.category}</td><td>{item.fee}</td></tr>)}</tbody>
         </table>}
-        {application}
+        {referenceCohort && (referenceCohort.startDate || referenceCohort.closes) && <dl className="executive-fee-dates">
+          {referenceCohort.startDate && <div><dt>Cohort starts</dt><dd><time dateTime={referenceCohort.startDate}>{dateLabel(referenceCohort.startDate)}</time></dd></div>}
+          {referenceCohort.closes && <div><dt>Apply by</dt><dd><time dateTime={referenceCohort.closes}>{dateLabel(referenceCohort.closes)}</time></dd></div>}
+        </dl>}
+        <div className="executive-fee-actions">{application}{cohortsLink}</div>
       </div>
       {(landing.inclusions?.length || program.admissions) ? <div className="executive-fee-inclusions">
         {!!landing.inclusions?.length && <><h3>What’s included</h3><ul>{landing.inclusions.map((item, index) => <li key={index}>{item.title}</li>)}</ul></>}
         {program.admissions && <RichText text={program.admissions} />}
       </div> : null}
     </section>}
-    {faqVisible && <section className="executive-faq" id="faq" aria-labelledby="executive-faq-heading">
-      <h2 id="executive-faq-heading">Frequently asked questions</h2>
+    {show('faq') && <section className="executive-faq" id={id('faq')}>
+      {!chapter && <h2>Frequently asked questions</h2>}
       {questions.length ? <div>{questions.map((item, index) => <details key={index}>
         <summary>{item.question}</summary><RichText text={item.answer} />
       </details>)}</div> : <RichText text={program.faq} />}

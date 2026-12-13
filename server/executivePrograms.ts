@@ -81,6 +81,9 @@ function landingContent(input: any): ExecutiveLandingContent {
   return {
     audiences: topics(input?.audiences),
     outcomes: topics(input?.outcomes),
+    curriculum: entries(input?.curriculum).map(item => ({
+      title: text(item?.title, 150), duration: text(item?.duration, 100), description: text(item?.description),
+    })).filter(item => item.title),
     qualifications: topics(input?.qualifications),
     awards: entries(input?.awards).slice(0, 6).flatMap(item => {
       const title = text(item?.title, 150);
@@ -137,6 +140,12 @@ function cohortPatch(body: any) {
   const application = body.application === 'organiser' ? 'organiser' : 'codin';
   const applicationUrl = application === 'organiser' ? url(body.applicationUrl) : '';
   if (application === 'organiser' && status === 'Published' && !applicationUrl) fail(400, 'Enter the organiser’s application URL.');
+  const feeTiers = body.feeTiers === undefined ? undefined : entries(body.feeTiers).map(item => {
+    const label = text(item?.label, 100);
+    if (!label || item.amount === '' || item.amount == null) fail(400, 'Enter a name and amount for each fee tier.');
+    return { label, amount: number(item.amount) };
+  });
+  if (feeTiers && new Set(feeTiers.map(tier => tier.label.toLowerCase())).size !== feeTiers.length) fail(400, 'Give each fee tier a unique name.');
   const courses = entries(body.courses).map(item => {
     if (!objectId(item?.courseId)) fail(400, 'Choose existing courses from the course list.');
     return { courseId: String(item.courseId), isOptional: item.isOptional === true };
@@ -146,7 +155,7 @@ function cohortPatch(body: any) {
     title, description: text(body.description), status, startDate, endDate, courses,
     registrationState: body.registrationState === 'open' ? 'open' : 'closed',
     fee: number(body.fee), requiredCredits: number(body.requiredCredits), requiredCoursesCount: number(body.requiredCoursesCount, true),
-    details: { opens, closes, application, applicationUrl, ...(body.dossier !== undefined ? { dossier: dossier(body.dossier) } : {}), location: text(body.location, 500), ...(body.sections !== undefined ? { sections: publicSections(body.sections) } : {}), deliveryFormat: text(body.deliveryFormat, 120), schedule: text(body.schedule), paymentInstructions: text(body.paymentInstructions) },
+    details: { opens, closes, application, applicationUrl, ...(feeTiers !== undefined ? { feeTiers } : {}), ...(body.dossier !== undefined ? { dossier: dossier(body.dossier) } : {}), location: text(body.location, 500), ...(body.sections !== undefined ? { sections: publicSections(body.sections) } : {}), deliveryFormat: text(body.deliveryFormat, 120), schedule: text(body.schedule), paymentInstructions: text(body.paymentInstructions) },
   };
 }
 
@@ -194,7 +203,7 @@ export function installExecutivePrograms(router: Router, auth: any, models: { Ce
       .select('title slug credits description').lean();
     return {
       ...pick(cohort, ['_id', '__v', 'slug', 'title', 'description', 'status', 'startDate', 'endDate', 'registrationState', 'fee', 'requiredCredits', 'requiredCoursesCount']),
-      ...pick(cohort.executiveCohort, ['location', 'deliveryFormat', 'sections', 'schedule', 'application', 'applicationUrl', 'opens', 'closes', 'copiedFrom', 'paymentInstructions', 'dossier', 'legacyCourseSlug']),
+      ...pick(cohort.executiveCohort, ['location', 'deliveryFormat', 'sections', 'schedule', 'application', 'applicationUrl', 'opens', 'closes', 'copiedFrom', 'paymentInstructions', 'dossier', 'legacyCourseSlug', 'feeTiers']),
       courses: cohort.courses.flatMap((link: any) => {
         const course = courses.find((item: any) => String(item._id) === link.courseId);
         return course ? [{ ...pick(course, ['title', 'slug', 'credits', 'description']), courseId: link.courseId, isOptional: link.isOptional }] : [];
@@ -209,7 +218,7 @@ export function installExecutivePrograms(router: Router, auth: any, models: { Ce
       ...pick(program, ['_id', '__v', 'slug', 'title', 'description', 'status']), ...program.executive,
       cohorts: await Promise.all(cohorts.map((cohort: any) => admin
         ? courseViews(cohort, admin)
-        : { ...pick(cohort, ['_id', 'slug', 'title', 'status', 'startDate', 'endDate', 'registrationState', 'fee']), ...pick(cohort.executiveCohort, ['opens', 'closes', 'location', 'deliveryFormat']), dossier: { registrationCard: {
+        : { ...pick(cohort, ['_id', 'slug', 'title', 'status', 'startDate', 'endDate', 'registrationState', 'fee']), ...pick(cohort.executiveCohort, ['opens', 'closes', 'location', 'deliveryFormat', 'application', 'applicationUrl', 'feeTiers']), dossier: { registrationCard: {
             ...pick(cohort.executiveCohort.dossier?.registrationCard, ['actionPhases', 'paymentDeadline']),
             fees: feeSummary(cohort.executiveCohort.dossier),
           } } })),
@@ -253,13 +262,15 @@ export function installExecutivePrograms(router: Router, auth: any, models: { Ce
     const selected = cohortCourseSelection(view, entries(req.body.optional).map(String));
     if (!selected?.length || view.courses.length !== cohort.courses.length) fail(400, 'Select courses that meet the cohort requirements. All courses must be published before enrollment.');
     const selectedIds = selected as string[];
-    const fee = view.fee || 0;
+    const chosenTier = view.feeTiers?.find(tier => tier.label === req.body.feeTier);
+    if (view.feeTiers?.length && (!managed || req.body.feeTier) && !chosenTier) fail(400, 'Choose a valid fee tier.');
+    const fee = chosenTier?.amount ?? existing?.fee ?? view.fee ?? 0;
     const filter = existing ? { _id: existing._id } : { eventSlug, email, executiveCourses: { $exists: true } };
     const details = {
       name: text(managed ? req.body.name : req.user.name, 240) || email,
-      executiveCourses: selectedIds, fee, isPublished: true,
+      executiveCourses: selectedIds, fee, ...(chosenTier ? { feeCategory: chosenTier.label } : {}), isPublished: true,
       admissionStatus: managed ? 'Confirmed' : 'Pending',
-      paymentStatus: fee === 0 || existing?.paymentStatus === 'Confirmed' || managed && req.body.paymentConfirmed === true ? 'Confirmed' : 'Pending',
+      paymentStatus: fee === 0 || existing?.paymentStatus === 'Confirmed' && fee === existing.fee || managed && req.body.paymentConfirmed === true ? 'Confirmed' : 'Pending',
     };
     const participant = await Registration.findOneAndUpdate(filter,
       managed ? { $set: details, $setOnInsert: { eventSlug, email } }

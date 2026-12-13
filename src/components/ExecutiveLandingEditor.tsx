@@ -87,6 +87,12 @@ export default function ExecutiveLandingEditor({ program, setLanding, setText, d
         change={outcomes => setLanding({ outcomes })} {...rowControls} />
       <ExistingText label="Existing learning outcomes" value={program.outcomes} onChange={value => setText('outcomes', value)} onBusy={onBusy} />
     </fieldset>
+    <fieldset><legend>Curriculum</legend>
+      <Rows rows={landing.curriculum} blank={{ title: '', duration: '', description: '' }} name="Curriculum module" limit={50}
+        fields={[{ name: 'title', label: 'Module title' }, { name: 'duration', label: 'Timing or duration', max: 100 },
+          { name: 'description', label: 'Topics and activities', kind: 'rich' }]}
+        change={curriculum => setLanding({ curriculum })} {...rowControls} />
+    </fieldset>
     <fieldset><legend>Course mode and delivery</legend>
       {deliveryMode}
       <Rows rows={landing.delivery} blank={{ title: '', format: '', timing: '', description: '' }} name="Delivery step" limit={12}

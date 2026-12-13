@@ -24,10 +24,12 @@ export type W2MDossier = {
   supportOfficeText?: string; supportOfficeEmail?: string;
 };
 export const courseModes = ['Online', 'In person', 'Blended'] as const;
+export type CohortFeeTier = { label: string; amount: number };
 export type CourseHighlight = { label: string; value: string };
 export type ExecutiveLandingContent = {
   audiences?: { title: string; description: string }[];
   outcomes?: { title: string; description: string }[];
+  curriculum?: { title: string; duration: string; description: string }[];
   qualifications?: { title: string; description: string }[];
   awards?: { title: string; issuer: string; criteria: string; sampleImage?: string }[];
   delivery?: { title: string; format: string; timing: string; description: string }[];
@@ -49,7 +51,7 @@ export type ExecutiveCohort = {
   startDate?: string; endDate?: string; location?: string; deliveryFormat?: string; schedule?: string;
   registrationState: 'open' | 'closed'; opens?: string; closes?: string;
   application: 'codin' | 'organiser'; applicationUrl?: string;
-  fee: number; paymentInstructions?: string; requiredCredits: number; requiredCoursesCount: number; courses: CohortCourse[];
+  fee: number; feeTiers?: CohortFeeTier[]; paymentInstructions?: string; requiredCredits: number; requiredCoursesCount: number; courses: CohortCourse[];
   copiedFrom?: string; sections?: ExecutiveSection[]; dossier?: W2MDossier; legacyCourseSlug?: string;
 };
 

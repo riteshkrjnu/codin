@@ -13,8 +13,8 @@ import {
   Users, Mail, Megaphone, Plus, Trash2, Edit2, Layout, HelpCircle,
   Coins, Ticket, ArrowRight, ShieldCheck, DollarSign
 } from 'lucide-react';
-import { renderMarkdown } from '../lib/utils';
-import { MarkdownMediaHelper } from './MarkdownMediaHelper';
+import RichTextField from './RichTextField';
+import { RichText } from '../site/ui';
 import { parseFeeAmount, formatCurrencyFee, extractRegistrationFees } from '../lib/eventFees';
 
 export function getGoogleDriveEmbedUrl(url: string | undefined): string | null {
@@ -471,6 +471,8 @@ export default function EventFormModal({
   const [dbProjects, setDbProjects] = useState<any[]>([]);
   const [dbTeam, setDbTeam] = useState<any[]>([]);
   const [isUploadingCloudinary, setIsUploadingCloudinary] = useState(false);
+  const [mediaUploads, setMediaUploads] = useState(0);
+  const updateMediaUploads = (uploading: boolean) => setMediaUploads(count => count + (uploading ? 1 : -1));
   const [cloudinaryProgress, setCloudinaryProgress] = useState('');
 
   // Fetch true database directories on mount
@@ -740,68 +742,6 @@ export default function EventFormModal({
   };
 
   // Insert markdown logic
-  const handleInsertMarkdown = (textareaId: string, prefix: string, suffix: string, defaultValue: string, setter: (val: string) => void) => {
-    const textarea = document.getElementById(textareaId) as HTMLTextAreaElement;
-    if (textarea) {
-      const start = textarea.selectionStart;
-      const end = textarea.selectionEnd;
-      const text = textarea.value;
-      const selected = text.substring(start, end);
-      const replacement = `${prefix}${selected || defaultValue}${suffix}`;
-      setter(text.substring(0, start) + replacement + text.substring(end));
-      setTimeout(() => {
-        textarea.focus();
-        textarea.setSelectionRange(start + prefix.length, start + prefix.length + (selected || defaultValue).length);
-      }, 50);
-    }
-  };
-
-  // Insert markdown link helper
-  const handleInsertLink = (textareaId: string, setter: (val: string) => void) => {
-    const textarea = document.getElementById(textareaId) as HTMLTextAreaElement;
-    if (!textarea) return;
-    const start = textarea.selectionStart;
-    const end = textarea.selectionEnd;
-    const text = textarea.value;
-    const selected = text.substring(start, end);
-    const defaultUrl = "https://example.com";
-    if (selected) {
-      const replacement = `[${selected}](${defaultUrl})`;
-      setter(text.substring(0, start) + replacement + text.substring(end));
-      setTimeout(() => {
-        textarea.focus();
-        const urlStart = start + selected.length + 3;
-        textarea.setSelectionRange(urlStart, urlStart + defaultUrl.length);
-      }, 50);
-    } else {
-      const defaultText = "Link text";
-      const replacement = `[${defaultText}](${defaultUrl})`;
-      setter(text.substring(0, start) + replacement + text.substring(end));
-      setTimeout(() => {
-        textarea.focus();
-        textarea.setSelectionRange(start + 1, start + 1 + defaultText.length);
-      }, 50);
-    }
-  };
-
-  // Reusable markdown toolbar template
-  const MarkdownToolbar = ({ textareaId, value, onChange }: { textareaId: string; value: string; onChange: (val: string) => void }) => {
-    return (
-      <div className="flex flex-wrap gap-1 mb-1 bg-paper/50 p-1 border border-ink border-b-0 font-sans">
-        <button type="button" onClick={() => handleInsertMarkdown(textareaId, '**', '**', 'Bold Text', onChange)} className="px-1.5 py-0.5 bg-white hover:bg-brand-acid text-[9px] font-mono font-bold border border-ink uppercase">Bold</button>
-        <button type="button" onClick={() => handleInsertMarkdown(textareaId, '*', '*', 'Italic Text', onChange)} className="px-1.5 py-0.5 bg-white hover:bg-brand-acid text-[9px] font-mono italic border border-ink uppercase">Italic</button>
-        <button type="button" onClick={() => handleInsertMarkdown(textareaId, '<u>', '</u>', 'Underline Text', onChange)} className="px-1.5 py-0.5 bg-white hover:bg-brand-acid text-[9px] font-mono underline border border-ink uppercase">Underline</button>
-        <button type="button" onClick={() => handleInsertMarkdown(textareaId, '\n# ', '', 'Title', onChange)} className="px-1.5 py-0.5 bg-white hover:bg-brand-acid text-[9px] font-mono border border-ink">H1</button>
-        <button type="button" onClick={() => handleInsertMarkdown(textareaId, '\n## ', '', 'Subtitle', onChange)} className="px-1.5 py-0.5 bg-white hover:bg-brand-acid text-[9px] font-mono border border-ink">H2</button>
-        <button type="button" onClick={() => handleInsertMarkdown(textareaId, '\n### ', '', 'Heading', onChange)} className="px-1.5 py-0.5 bg-white hover:bg-brand-acid text-[9px] font-mono border border-ink">H3</button>
-        <button type="button" onClick={() => handleInsertMarkdown(textareaId, '\n- ', '', 'Bullet List Item', onChange)} className="px-1.5 py-0.5 bg-white hover:bg-brand-acid text-[9px] font-mono border border-ink uppercase">• Bullet</button>
-        <button type="button" onClick={() => handleInsertMarkdown(textareaId, '\n1. ', '', 'Numbered List Item', onChange)} className="px-1.5 py-0.5 bg-white hover:bg-brand-acid text-[9px] font-mono border border-ink uppercase">1. List</button>
-        <button type="button" onClick={() => handleInsertLink(textareaId, onChange)} className="px-1.5 py-0.5 bg-white hover:bg-brand-acid text-[9px] font-mono font-bold border border-ink uppercase text-brand-blue">🔗 Link</button>
-      </div>
-    );
-  };
-
-  // Cloudinary direct file upload proxy
   const uploadToCloudinary = async ({ dataUrl }: { dataUrl: string }) => {
     setIsUploadingCloudinary(true);
     setCloudinaryProgress('Initializing image stream...');
@@ -1013,7 +953,7 @@ export default function EventFormModal({
   // Submit complete details modification
   const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (savingRecord.current) return;
+    if (savingRecord.current || isUploadingCloudinary || mediaUploads) return;
     setEditorError('');
     const phaseError=validateParticipationPhases(actionPhases);
     if(phaseError){alert(phaseError);return;}
@@ -1195,6 +1135,7 @@ export default function EventFormModal({
           {activeEditorTab !== 'setup' && <button
             type="button"
             onClick={handleFormSubmit}
+            disabled={isUploadingCloudinary || mediaUploads > 0}
             className="flex-1 sm:flex-none px-5 py-2 bg-brand-orange border border-ink text-white font-serif font-black uppercase tracking-widest hover:bg-brand-acid hover:text-ink transition-all shadow-[2px_2px_0px_rgba(0,0,0,1)] hover:translate-y-[-1px] cursor-pointer select-none"
           >
             {eventToEdit ? 'Save details' : 'Save offering'}
@@ -1307,23 +1248,15 @@ export default function EventFormModal({
               </div>
             </div>
             <div className="sm:col-span-2">
-              <label className="block text-[9px] font-black uppercase tracking-widest opacity-50 mb-1.5">Brief Summary Abstract Teaser</label>
-              <textarea required rows={2} placeholder="Shorthand summary displayed on listings..." className="w-full p-3 border border-ink bg-paper focus:bg-white focus:outline-none" value={eventDesc} onChange={e => setEventDesc(e.target.value)} />
+              {saveRecord ? <RichTextField label="Short summary" value={eventDesc} onChange={setEventDesc}
+                onBusy={updateMediaUploads} rows={2} /> : <>
+                <label className="block text-[9px] font-black uppercase tracking-widest opacity-50 mb-1.5">Listing summary</label>
+                <textarea required rows={2} placeholder="Short summary displayed on listings" className="w-full p-3 border border-ink bg-paper focus:bg-white focus:outline-none" value={eventDesc} onChange={e => setEventDesc(e.target.value)} />
+              </>}
             </div>
             <div className="sm:col-span-2">
-              <label className="block text-[9px] font-black uppercase tracking-widest opacity-50 mb-1.5">Dossier Long Technical Narrative (Supports Markdown)</label>
-              <MarkdownToolbar textareaId="form-event-long-desc" value={eventLongDesc} onChange={setEventLongDesc} />
-              <MarkdownMediaHelper 
-                onInsert={(text) => handleInsertMarkdown('form-event-long-desc', '', '', text, setEventLongDesc)}
-                onUploadingStateChange={setIsUploadingCloudinary}
-              />
-              <textarea id="form-event-long-desc" rows={4} placeholder="Comprehensive description rendered inside active briefs..." className="w-full p-3 border border-ink bg-paper focus:bg-white focus:outline-none" value={eventLongDesc} onChange={e => setEventLongDesc(e.target.value)} />
-              {eventLongDesc && (
-                <div className="mt-2 p-3 border border-dashed border-ink bg-paper/30 max-h-[160px] overflow-y-auto">
-                  <span className="block text-[8px] font-black uppercase mb-1 text-brand-blue">Dossier Narrative Preview</span>
-                  <div className="prose prose-sm font-sans text-xs text-ink" dangerouslySetInnerHTML={{ __html: renderMarkdown(eventLongDesc) }} />
-                </div>
-              )}
+              <RichTextField label="Full description" value={eventLongDesc} onChange={setEventLongDesc}
+                onBusy={updateMediaUploads} placeholder="Describe the offering and add links, images or video." />
             </div>
           </div>
           </div>
@@ -1574,14 +1507,7 @@ export default function EventFormModal({
                 />
               </div>
               <div className="sm:col-span-2">
-                <label className="block text-[9px] font-black uppercase tracking-widest opacity-50 mb-1.5">Spot Registration Description</label>
-                <textarea 
-                  rows={2}
-                  placeholder="e.g. Exclusive cohort limited to 15 participants for deep mentorship." 
-                  className="w-full p-3 border border-ink bg-paper focus:bg-white focus:outline-none" 
-                  value={regDesc} 
-                  onChange={e => setRegDesc(e.target.value)} 
-                />
+                <RichTextField label="Registration description" value={regDesc} onChange={setRegDesc} onBusy={updateMediaUploads} rows={3} />
               </div>
               <div>
                 <label className="block text-[9px] font-black uppercase tracking-widest opacity-50 mb-1.5">Spot Highlight list (comma separated)</label>
@@ -1634,27 +1560,8 @@ export default function EventFormModal({
                     </div>
                   ) : (
                     <div className="sm:col-span-2 space-y-2">
-                       <label className="block text-[9px] font-black uppercase tracking-widest opacity-50 mb-1.5">Payment Instructions Markdown Message</label>
-                       <MarkdownToolbar textareaId="form-payment-markdown" value={paymentMarkdown} onChange={setPaymentMarkdown} />
-                       <MarkdownMediaHelper 
-                         onInsert={(text) => handleInsertMarkdown('form-payment-markdown', '', '', text, setPaymentMarkdown)}
-                         onUploadingStateChange={setIsUploadingCloudinary}
-                       />
-                       <textarea 
-                        id="form-payment-markdown"
-                        rows={4} 
-                        placeholder="Provide Bank Details, UPI ID, scanning or verification requirements, etc..." 
-                        className="w-full p-3 border border-ink bg-paper focus:bg-white focus:outline-none" 
-                        value={paymentMarkdown} 
-                        onChange={e => setPaymentMarkdown(e.target.value)} 
-                      />
-                      <p className="text-[9px] text-ink/45">If empty, a default simulated layout letting the student easily pay via click is shown.</p>
-                      {paymentMarkdown && (
-                        <div className="mt-2 p-3 border border-dashed border-ink bg-paper/30 max-h-[160px] overflow-y-auto">
-                          <span className="block text-[8px] font-black uppercase mb-1 text-brand-blue">Payment Card Preview</span>
-                          <div className="prose prose-sm font-sans text-xs text-ink" dangerouslySetInnerHTML={{ __html: renderMarkdown(paymentMarkdown) }} />
-                        </div>
-                      )}
+                      <RichTextField label="Payment instructions" value={paymentMarkdown} onChange={setPaymentMarkdown}
+                        onBusy={updateMediaUploads} placeholder="Add payment or verification instructions." />
                     </div>
                   )}
                 </div>
@@ -1681,16 +1588,8 @@ export default function EventFormModal({
 
                 <div className="space-y-4">
                   <div>
-                    <label className="block text-[9px] font-black uppercase tracking-widest opacity-60 mb-1">
-                      RSVP / Support Office Assistance Message
-                    </label>
-                    <textarea
-                      rows={2}
-                      placeholder="e.g. Need logistical assistance, boarding passes, fee waivers, or travel sponsorships?"
-                      className="w-full p-2.5 border border-ink bg-paper focus:bg-white text-xs font-mono focus:outline-none"
-                      value={supportOfficeText}
-                      onChange={e => setSupportOfficeText(e.target.value)}
-                    />
+                    <RichTextField label="Support office message" value={supportOfficeText} onChange={setSupportOfficeText}
+                      onBusy={updateMediaUploads} rows={3} />
                     <p className="text-[8px] font-mono text-ink/50 mt-1 uppercase">
                       Leave blank to use default: "Need logistical assistance, boarding passes, fee waivers, or travel sponsorships?"
                     </p>
@@ -1715,9 +1614,9 @@ export default function EventFormModal({
                   {(supportOfficeText.trim() || supportOfficeEmail.trim()) && (
                     <div className="p-3 bg-zinc-50 border border-ink/20 text-[10px] font-mono">
                       <span className="block text-[8px] font-black uppercase text-brand-blue mb-1">Live Card Preview:</span>
-                      <p className="text-ink/80 text-xs mb-1">
-                        {supportOfficeText.trim() || "Need logistical assistance, boarding passes, fee waivers, or travel sponsorships?"}
-                      </p>
+                      <div className="text-ink/80 text-xs mb-1">
+                        <RichText text={supportOfficeText.trim() || "Need logistical assistance, boarding passes, fee waivers, or travel sponsorships?"} />
+                      </div>
                       <span className="text-brand-blue font-bold flex items-center gap-1 text-[10px]">
                         <Mail className="w-3 h-3" /> Inquire: {supportOfficeEmail.trim() || "academy@diversity.org.in"}
                       </span>
@@ -2022,7 +1921,7 @@ export default function EventFormModal({
           {activeEditorTab === 'dossiers' && (
           <div className="border-b border-ink/10 pb-8 space-y-6 animate-fade-in">
             <h3 className="font-serif text-lg font-black font-bold">Interactive Event Dossier Chapters</h3>
-            {(isCourseProp||eventToEdit?.isCourse||isResidentialCourse({type:eventType})||newPageType==='course_overview')&&<CourseOverviewEditor record={{...eventToEdit,type:eventType,subPages:customPages}} onChange={setCustomPages}/>}
+            {(isCourseProp||eventToEdit?.isCourse||isResidentialCourse({type:eventType})||newPageType==='course_overview')&&<CourseOverviewEditor record={{...eventToEdit,type:eventType,subPages:customPages}} onChange={setCustomPages} onBusy={updateMediaUploads}/>}
 
             {/* INTERACTIVE MOVABLE & EDITABLE SUB-TABS BAR */}
             <div className="space-y-2 select-none mb-4">
@@ -2157,23 +2056,12 @@ export default function EventFormModal({
                 <div className="space-y-3 p-4 border border-ink bg-white animate-fade-in">
                   <div className="font-bold text-[10px] text-brand-orange uppercase">Text Content Configuration</div>
                   <div>
-                    <label className="block text-[8px] font-black uppercase mb-1">Focus Highlights Teaser</label>
-                    <input type="text" className="w-full p-2 border border-ink bg-paper" value={newPageTeaser} onChange={e => setNewPageTeaser(e.target.value)} />
+                    <RichTextField label="Section introduction" value={newPageTeaser} onChange={setNewPageTeaser}
+                      onBusy={updateMediaUploads} rows={2} />
                   </div>
                   <div>
-                    <label className="block text-[8px] font-black uppercase mb-1">Detailed Content Description (Supports Markdown)</label>
-                    <MarkdownToolbar textareaId="create-page-textarea" value={newPageMarkdown} onChange={setNewPageMarkdown} />
-                    <MarkdownMediaHelper 
-                      onInsert={text => handleInsertMarkdown('create-page-textarea', '', '', text, setNewPageMarkdown)}
-                      onUploadingStateChange={setIsUploadingCloudinary}
-                    />
-                    <textarea id="create-page-textarea" rows={5} className="w-full p-2 border border-ink bg-paper font-sans text-xs focus:bg-white" value={newPageMarkdown} onChange={e => setNewPageMarkdown(e.target.value)} placeholder="Type description content. Selection helper is active." />
-                    {newPageMarkdown && (
-                      <div className="mt-2 p-3 border border-dashed border-ink bg-paper/30 max-h-[160px] overflow-y-auto">
-                        <span className="block text-[8px] font-black uppercase mb-1 text-brand-blue">Live Formatted Preview</span>
-                        <div className="prose prose-sm font-sans text-xs text-ink" dangerouslySetInnerHTML={{ __html: renderMarkdown(newPageMarkdown) }} />
-                      </div>
-                    )}
+                    <RichTextField label="Section content" value={newPageMarkdown} onChange={setNewPageMarkdown}
+                      onBusy={updateMediaUploads} rows={5} />
                   </div>
                 </div>
               )}
@@ -2360,17 +2248,9 @@ export default function EventFormModal({
                       </div>
 
                       <div className="md:col-span-3">
-                        <label className="block text-[8px] font-black uppercase mb-1 font-mono">Day Description (Optional, markdown supported)</label>
-                        <MarkdownToolbar textareaId="new-day-description" value={newDayDescription} onChange={setNewDayDescription} />
-                        <div className="flex gap-2">
-                          <textarea 
-                            id="new-day-description"
-                            rows={2}
-                            placeholder="Enter description, objectives, links or notes for this full day..." 
-                            className="flex-1 p-2 border border-ink bg-white text-xs font-sans rounded-xs" 
-                            value={newDayDescription}
-                            onChange={e => setNewDayDescription(e.target.value)}
-                          />
+                        <div className="flex flex-wrap gap-2">
+                          <RichTextField label="Day description" value={newDayDescription} onChange={setNewDayDescription}
+                            onBusy={updateMediaUploads} rows={3} />
                           <div className="flex flex-col gap-1 shrink-0 justify-end">
                             <button 
                               type="button" 
@@ -2677,16 +2557,8 @@ export default function EventFormModal({
                                       </div>
 
                                       <div>
-                                        <label className="block text-[8px] font-mono tracking-tight font-black uppercase text-ink/60 mb-0.5">Segment details (Prerequisites or syllabus overview)</label>
-                                        <MarkdownToolbar textareaId="v2-entry-details-area" value={entryDetails} onChange={setEntryDetails} />
-                                        <textarea 
-                                          id="v2-entry-details-area"
-                                          rows={2}
-                                          placeholder="Supports Markdown synopses..."
-                                          className="w-full p-1.5 border border-ink text-xs bg-white font-sans focus:bg-white" 
-                                          value={entryDetails}
-                                          onChange={e => setEntryDetails(e.target.value)}
-                                        />
+                                        <RichTextField label="Segment details" value={entryDetails} onChange={setEntryDetails}
+                                          onBusy={updateMediaUploads} rows={3} />
                                       </div>
 
                                       <div className="flex justify-end gap-2 text-[8px] font-mono font-bold pt-1">
@@ -2938,18 +2810,9 @@ export default function EventFormModal({
 
                   {/* INSTRUCTIONS (With Markdown Toolbar and Live Preview) */}
                   <div className="border border-dashed border-ink/20 p-3 bg-paper/5 mt-2 rounded">
-                    <label className="block text-[9px] font-black uppercase mb-1 font-mono">RSVP Instructions & Booking Guidelines statement (Supports Markdown)</label>
                     <div className="space-y-2">
-                      <MarkdownToolbar textareaId="form-rsvp-instruction" value={regInstructionInput} onChange={setRegInstructionInput} />
-                      <textarea id="form-rsvp-instruction" rows={3} placeholder="Type instruction statement. Selecting text and clicking toolbar inserts markup." className="w-full p-2 border border-ink bg-white font-sans text-xs focus:bg-white" value={regInstructionInput} onChange={e => setRegInstructionInput(e.target.value)} />
-                      
-                      {regInstructionInput && (
-                        <div className="p-2.5 border border-dashed border-brand-blue/30 bg-white text-[11px]">
-                          <span className="block text-[8px] font-black uppercase mb-1 text-brand-blue font-mono">Instruction Statement Live Preview</span>
-                          <div className="prose prose-sm text-ink leading-normal font-sans" dangerouslySetInnerHTML={{ __html: renderMarkdown(regInstructionInput) }} />
-                        </div>
-                      )}
-
+                      <RichTextField label="Booking instructions" value={regInstructionInput} onChange={setRegInstructionInput}
+                        onBusy={updateMediaUploads} rows={3} />
                       <div className="flex justify-end font-mono">
                         {editingInstructionsIdx !== null && (
                           <button type="button" onClick={() => { setEditingInstructionsIdx(null); setRegInstructionInput(''); }} className="px-3 py-1 bg-white text-ink border border-ink text-[10px] font-bold uppercase ml-1">Cancel</button>
@@ -2975,7 +2838,7 @@ export default function EventFormModal({
                       <div className="mt-2 divide-y divide-ink/10 font-mono text-[9px] bg-white border border-ink/10 max-h-[120px] overflow-y-auto p-1.5 text-xs rounded">
                         {draftInstructionsList.map((ins, idx) => (
                           <div key={idx} className="p-1.5 flex justify-between items-start bg-white gap-2">
-                            <span className="break-words max-w-[85%] font-sans" dangerouslySetInnerHTML={{ __html: (idx + 1) + ". " + renderMarkdown(ins) }} />
+                            <div className="break-words max-w-[85%] font-sans"><RichText text={ins} /></div>
                             <div className="flex gap-2 shrink-0 font-mono text-[9px] font-bold">
                               <button type="button" onClick={() => {
                                 setEditingInstructionsIdx(idx);
@@ -3345,20 +3208,8 @@ export default function EventFormModal({
                       <input type="text" placeholder="e.g. https://maps.google.com/?q=..." className="w-full p-2 border border-ink bg-paper text-xs font-mono" value={draftLogisticsLink} onChange={e => setDraftLogisticsLink(e.target.value)} />
                     </div>
                     <div>
-                      <label className="block text-[8px] font-black uppercase mb-1 font-bold font-mono">Logistics description content (Supports Markdown & Media Helpers)</label>
-                      <MarkdownToolbar textareaId="form-logistics-value" value={draftLogisticsValue} onChange={setDraftLogisticsValue} />
-                      <MarkdownMediaHelper 
-                        onInsert={(text) => handleInsertMarkdown('form-logistics-value', '', '', text, setDraftLogisticsValue)}
-                        onUploadingStateChange={setIsUploadingCloudinary}
-                      />
-                      <textarea id="form-logistics-value" placeholder="Provide details with clear Markdown syntax..." rows={3} className="w-full p-2 border border-ink bg-paper font-sans text-xs focus:bg-white" value={draftLogisticsValue} onChange={e => setDraftLogisticsValue(e.target.value)} />
-                      
-                      {draftLogisticsValue && (
-                        <div className="mt-2 p-2.5 border border-dashed border-brand-blue/30 bg-stone-50 max-h-[140px] overflow-y-auto">
-                          <span className="block text-[8px] font-black uppercase mb-1 text-brand-blue font-mono">Logistics Section Live Preview</span>
-                          <div className="prose prose-sm text-ink leading-normal font-sans text-[11px]" dangerouslySetInnerHTML={{ __html: renderMarkdown(draftLogisticsValue) }} />
-                        </div>
-                      )}
+                      <RichTextField label="Logistics details" value={draftLogisticsValue} onChange={setDraftLogisticsValue}
+                        onBusy={updateMediaUploads} rows={3} />
                     </div>
                   </div>
 
@@ -3934,7 +3785,7 @@ export default function EventFormModal({
 
           {/* DISCARD/SAVE ACTION ROW */}
           <div className="flex justify-end gap-4 pt-4 font-mono">
-            {isUploadingCloudinary && (
+            {(isUploadingCloudinary || mediaUploads > 0) && (
               <span className="text-[10px] text-brand-orange font-bold animate-pulse pr-4 self-center uppercase tracking-wider">{cloudinaryProgress || 'Image file streaming to database cloud...'}</span>
             )}
             <button

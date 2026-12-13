@@ -61,7 +61,7 @@ function ImageLibrary({ choose }: { choose: (url: string) => void }) {
 }
 
 export default function ExecutiveImageField({ label, value = '', onChange, onBusy }: {
-  label: string; value?: string; onChange: (url: string) => void; onBusy: (busy: boolean) => void;
+  key?: string; label: string; value?: string; onChange: (url: string) => void; onBusy: (busy: boolean) => void;
 }) {
   const [showLink, setShowLink] = useState(false);
   const [source, setSource] = useState<HTMLButtonElement | null>(null);

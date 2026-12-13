@@ -17,10 +17,11 @@ export default function RecordContent({ section }: { section: RecordSection }) {
     let drivePreview='';
     try { const url=new URL(c.googleDriveLink);if(['drive.google.com','docs.google.com'].includes(url.hostname)){const match=url.pathname.match(/\/d\/([^/]+)/);if(match)drivePreview=`${url.origin}${url.pathname.split('/d/')[0]}/d/${match[1]}/preview`;}} catch {}
     const rows=(items:any[])=>items.map((s,i)=><article className="public-schedule-row" key={s.id||i}><time>{s.timeLabel||s.time}</time><div><h3>{s.sessionName||s.topic||s.title}</h3>{s.venue&&<p>{s.venue}</p>}{s.speaker&&<p>{s.speaker}</p>}<RichText text={s.details||s.description}/>{s.entries?.map((entry:any,j:number)=><div className="schedule-entry" key={entry.id||j}><h4>{entry.topic}</h4><p>{entry.speaker}</p><RichText text={entry.details}/></div>)}</div></article>);
+    const selectedDay = days[Math.min(day, days.length - 1)];
     return <div className="dossier-reading public-programme">{downloadable&&<div className="dossier-actions"><a href={downloadable} download={c.document.name}>Download {c.document.name||'programme document'} ↗</a>{c.document.type==='application/pdf'&&<a href={downloadable} target="_blank" rel="noreferrer">Preview PDF ↗</a>}{c.document.size&&<small>{c.document.size}</small>}</div>}
       {c?.googleDriveLink&&<SmartLink to={c.googleDriveLink}>Open programme document ↗</SmartLink>}
       {drivePreview&&<iframe className="programme-document" src={drivePreview} title="Programme document" allowFullScreen/>}
-      {days.length>0&&<><label className="programme-day">Programme day<select value={Math.min(day,days.length-1)} onChange={e=>setDay(Number(e.target.value))}>{days.map((d:any,i:number)=><option key={d.id||i} value={i}>{[d.name||`Day ${i+1}`,d.date].filter(Boolean).join(' · ')}</option>)}</select></label>{rows(days[Math.min(day,days.length-1)].sessions||[])}</>}
+      {days.length>0&&<><label className="programme-day">Programme day<select value={Math.min(day,days.length-1)} onChange={e=>setDay(Number(e.target.value))}>{days.map((d:any,i:number)=><option key={d.id||i} value={i}>{[d.name||`Day ${i+1}`,d.date].filter(Boolean).join(' · ')}</option>)}</select></label>{selectedDay?.description && <RichText text={selectedDay.description} />}{rows(selectedDay?.sessions || [])}</>}
     </div>;
   }
   if (section.type==='markdown'||typeof c==='string')return <div className="dossier-reading">{c?.teaser&&<div className="chapter-lead"><RichText text={c.teaser}/></div>}<RichText text={typeof c==='string'?c:c?.markdown||c?.text||''}/></div>;

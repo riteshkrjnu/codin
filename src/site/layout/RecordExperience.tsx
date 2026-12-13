@@ -31,10 +31,11 @@ export default function RecordExperience<T extends RecordSection>({ title, secti
   });
   const [params, setParams] = useSearchParams(), location = useLocation(), labelId = useId();
   const requested = embedded ? '' : params.get('section') || params.get('tab') || (params.get('participate') === '1' ? sections.find(s => s.type === 'registration')?.slug : '');
-  const initial = sections.find(s => s.slug === requested)?.slug || sections[0]?.slug || '';
+  const requestedSection = sections.find(s => s.slug === requested);
+  const initial = requestedSection?.slug || sections[0]?.slug || '';
   const [active, setActive] = useState(initial), [visited, setVisited] = useState<Set<string>>(() => new Set([initial]));
-  const [hasOpened, setHasOpened] = useState(mode === 'notebook' || !!requested);
-  const [open, setOpen] = useState(mode === 'notebook' || !!requested);
+  const [hasOpened, setHasOpened] = useState(mode === 'notebook' || !!requestedSection);
+  const [open, setOpen] = useState(mode === 'notebook' || !!requestedSection);
   const root = useRef<HTMLDivElement>(null), chapters = useRef(new Map<string, HTMLElement>()), source = useRef<HTMLElement | null>(null);
   const latest = useRef({ sections, active, params, onActiveSectionChange }); latest.current = { sections, active, params, onActiveSectionChange };
   const closing = useRef(false), frame = useRef(0), pending = useRef<string | null>(initial), suppress = useRef(false), lastController = useRef(activeSection);

@@ -1,6 +1,6 @@
 import type { Router } from 'express';
 import mongoose from 'mongoose';
-import { cohortApplicationsOpen, cohortCourseSelection, cohortReadiness, isExecutiveCohortSlug, type ExecutiveCohort } from '../src/lib/executivePrograms';
+import { cohortApplicationsOpen, cohortCourseSelection, cohortReadiness, courseModes, isExecutiveCohortSlug, type ExecutiveCohort, type ExecutiveLandingContent } from '../src/lib/executivePrograms';
 import { validateParticipationPhases } from '../src/lib/participation';
 import { dateBoundary, getEffectiveStatus } from '../src/lib/courseStatus';
 import { courseOverviewPages } from '../src/site/coursePresentation';
@@ -67,6 +67,37 @@ function dossier(input: unknown) {
   return details;
 }
 
+function feeSummary(details: any) {
+  const pages = Array.isArray(details?.subPages) ? details.subPages : [];
+  const registration = pages.find(page => page?.type === 'registration');
+  const fees = registration?.content?.fees || details?.registrationCard?.fees;
+  return entries(fees).map(item => ({ category: text(item?.category, 120), fee: text(item?.fee, 120) }))
+    .filter(item => item.category && item.fee);
+}
+
+function landingContent(input: any): ExecutiveLandingContent {
+  const topics = (value: unknown) => entries(value).slice(0, 10)
+    .map(item => ({ title: text(item?.title, 150), description: text(item?.description) })).filter(item => item.title);
+  return {
+    audiences: topics(input?.audiences),
+    outcomes: topics(input?.outcomes),
+    qualifications: topics(input?.qualifications),
+    awards: entries(input?.awards).slice(0, 6).flatMap(item => {
+      const title = text(item?.title, 150);
+      if (!title) return [];
+      const sampleImage = url(item?.sampleImage, true);
+      return [{ title, issuer: text(item?.issuer, 180), criteria: text(item?.criteria), ...(sampleImage ? { sampleImage } : {}) }];
+    }),
+    delivery: entries(input?.delivery).slice(0, 12).map(item => ({
+      title: text(item?.title, 150), format: text(item?.format, 80), timing: text(item?.timing, 120), description: text(item?.description),
+    })).filter(item => item.title),
+    inclusions: entries(input?.inclusions).slice(0, 12).map(item => ({ title: text(item?.title, 160) })).filter(item => item.title),
+    questions: entries(input?.questions).slice(0, 20).map(item => ({
+      question: text(item?.question, 240), answer: text(item?.answer),
+    })).filter(item => item.question && item.answer),
+  };
+}
+
 function programPatch(body: any) {
   const title = text(body.title, 180);
   if (!title) fail(400, 'Enter the program title.');
@@ -78,13 +109,19 @@ function programPatch(body: any) {
   const executive = {
     ...Object.fromEntries(programFields.map(field => [field, text(body[field])])),
     image: url(body.image, true), accent, organiser, featured: body.featured === true,
+    ...(body.qualifications !== undefined ? { qualifications: text(body.qualifications) } : {}),
+    ...(body.courseMode !== undefined ? { courseMode: courseModes.find(mode => mode === body.courseMode) || '' } : {}),
+    ...(body.landing !== undefined ? { landing: landingContent(body.landing) } : {}),
+    ...(body.highlights !== undefined ? { highlights: entries(body.highlights).slice(0, 6)
+      .map(item => ({ label: text(item?.label, 48), value: text(item?.value, 90) }))
+      .filter(item => item.label && item.value) } : {}),
     ...(body.kind !== undefined ? { kind: body.kind === 'residential' ? 'residential' : 'executive' } : {}),
     ...(body.dossier !== undefined ? { dossier: dossier(body.dossier) } : {}),
     ...(body.sections !== undefined ? { sections: publicSections(body.sections) } : {}),
     partners: entries(body.partners).map(organisation).filter(partner => partner.name && partner.name.toLowerCase() !== organiser.name.toLowerCase()),
     instructors: entries(body.instructors).map(person => ({
       name: text(person?.name, 200), role: text(person?.role, 200), affiliation: text(person?.affiliation, 240),
-      bio: text(person?.bio, 2000), photo: url(person?.photo, true), profile: url(person?.profile, true),
+      bio: text(person?.bio), photo: url(person?.photo, true), profile: url(person?.profile, true),
     })).filter(person => person.name),
   };
   return { title, description: text(body.description), status, executive };
@@ -172,7 +209,10 @@ export function installExecutivePrograms(router: Router, auth: any, models: { Ce
       ...pick(program, ['_id', '__v', 'slug', 'title', 'description', 'status']), ...program.executive,
       cohorts: await Promise.all(cohorts.map((cohort: any) => admin
         ? courseViews(cohort, admin)
-        : { ...pick(cohort, ['_id', 'slug', 'title', 'status', 'startDate', 'endDate', 'registrationState', 'fee']), ...pick(cohort.executiveCohort, ['opens', 'closes', 'location', 'deliveryFormat']), dossier: { registrationCard: pick(cohort.executiveCohort.dossier?.registrationCard, ['actionPhases', 'paymentDeadline']) } })),
+        : { ...pick(cohort, ['_id', 'slug', 'title', 'status', 'startDate', 'endDate', 'registrationState', 'fee']), ...pick(cohort.executiveCohort, ['opens', 'closes', 'location', 'deliveryFormat']), dossier: { registrationCard: {
+            ...pick(cohort.executiveCohort.dossier?.registrationCard, ['actionPhases', 'paymentDeadline']),
+            fees: feeSummary(cohort.executiveCohort.dossier),
+          } } })),
     };
   }
   function version(record: any, expected: number) {

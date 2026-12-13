@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import ExecutiveImageField from './ExecutiveImageField';
 import EventFormModal from './EventFormModal';
+import RichTextField from './RichTextField';
+import ExecutiveLandingEditor from './ExecutiveLandingEditor';
 import { ExecutiveDraftTools, useExecutiveDraft } from './ExecutiveDraft';
 import { useAuth } from '../context/AuthContext';
 import { dateLabel } from '../site/data';
 import { useLifecycleNow } from '../lib/lifecycleClock';
 import { dateBoundary } from '../lib/courseStatus';
 import { Link, useSearchParams } from 'react-router-dom';
-import { cohortApplicationsOpen, cohortPath, cohortReadiness, executiveDirectory, programPath, type CohortCourse, type ExecutiveCohort, type ExecutiveInstructor, type ExecutiveProgram, type Organisation, type W2MDossier, type W2MProgramKind } from '../lib/executivePrograms';
-import { ExecutiveProgramPage, editExecutive, executiveManage, executiveRequest } from '../site/ExecutivePrograms';
+import { cohortApplicationsOpen, cohortPath, cohortReadiness, courseModes, executiveDirectory, programPath, type CohortCourse, type ExecutiveCohort, type ExecutiveInstructor, type ExecutiveProgram, type Organisation, type W2MDossier, type W2MProgramKind } from '../lib/executivePrograms';
+import { ExecutiveProgramPage, editExecutive, executiveManage, executiveRequest, manageExecutiveCohorts } from '../site/ExecutivePrograms';
 
 type CourseOption = { _id: string; __v?: number; title: string; slug: string; status: string; description?: string; credits?: number; storedStatus?: string; publicationState?: string; executiveCohortId?: string; deleted?: boolean; linkedCerts?: unknown[]; certIds?: unknown[] };
 type Participant = { _id: string; name: string; email: string; admissionStatus: string; paymentStatus: string; executiveCourses?: string[] };
@@ -22,13 +24,11 @@ const blankCohort: ExecutiveCohort = {
   fee: 0, requiredCredits: 0, requiredCoursesCount: 0, courses: [],
 };
 const marketingFields = [
-  ['description', 'Short description'], ['pitch', 'Hero pitch'], ['audience', 'Who should attend'],
-  ['outcomes', 'Learning outcomes'], ['credential', 'Credential'], ['curriculum', 'Curriculum'],
-  ['delivery', 'Online and in-person delivery'], ['admissions', 'Admissions and fees'],
-  ['faq', 'Frequently asked questions'], ['contact', 'Program contact'],
+  ['description', 'Program description'], ['pitch', 'Hero introduction'],
+  ['curriculum', 'Curriculum'], ['contact', 'Program contact'],
 ] as const;
 const partnerFields = [['name', 'Name'], ['website', 'Website link']] as const;
-const instructorFields = [['name', 'Name'], ['role', 'Role'], ['affiliation', 'Affiliation'], ['profile', 'Profile link'], ['bio', 'Biography']] as const;
+const instructorFields = [['name', 'Name'], ['role', 'Role'], ['affiliation', 'Affiliation'], ['profile', 'Profile link']] as const;
 
 function Field({ label, value = '', onChange, type = 'text', required = false }: {
   key?: string | number; label: string; value?: string | number; onChange: (value: string) => void; type?: string; required?: boolean;
@@ -39,6 +39,13 @@ function Field({ label, value = '', onChange, type = 'text', required = false }:
 function Publication({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   return <label>Publication status<select value={value} onChange={event => onChange(event.target.value)}>
     <option>Draft</option><option>Published</option><option>Archived</option>
+  </select></label>;
+}
+
+function DeliveryMode({ label, value, onChange }: { label: string; value?: string; onChange: (value: string) => void }) {
+  return <label>{label}<select value={value || ''} onChange={event => onChange(event.target.value)}>
+    <option value="">Select a mode</option>
+    {courseModes.map(mode => <option key={mode}>{mode}</option>)}
   </select></label>;
 }
 
@@ -82,6 +89,8 @@ function ProgramForm({ initial, submit, busy, draftKey, programs }: {
     </ExecutiveDraftTools>
     <Field label="Program title" required value={form.title} onChange={title => setForm({ ...form, title })} />
     <Publication value={form.status} onChange={status => setForm({ ...form, status })} />
+    {initial.slug ? <p><Link className="executive-editor-link" to={manageExecutiveCohorts(initial.slug)}>Manage cohorts and dates</Link></p>
+      : <p>Save the program to add a cohort and set its dates.</p>}
     <fieldset><legend>Primary organisation</legend>
       <ProfileChoice label="Use a saved primary organisation" profiles={organisations} caption={item => item.name}
         choose={organiser => setForm(current => ({ ...current, organiser }))} />
@@ -101,12 +110,26 @@ function ProgramForm({ initial, submit, busy, draftKey, programs }: {
       <Field label="Describe the cover image for screen readers" value={form.imageAlt} onChange={imageAlt => setForm({ ...form, imageAlt })} />
     </fieldset>
     <label className="executive-check"><input type="checkbox" checked={!!form.featured} onChange={event => setForm({ ...form, featured: event.target.checked })} /> Feature on the homepage</label>
-    {[
-      { title: 'Program overview', fields: marketingFields.slice(0, 5) },
-      { title: 'Learning and admissions', fields: marketingFields.slice(5) },
-    ].map(({ title, fields }) => <fieldset key={title}><legend>{title}</legend>
-      {fields.map(([key, label]) => <label key={key}>{label}<textarea value={form[key] || ''} onChange={event => setForm({ ...form, [key]: event.target.value })} /></label>)}
-    </fieldset>)}
+    <fieldset className="executive-highlight-editor"><legend>Hero course highlights</legend>
+      <p>Add up to six short facts visitors can scan, such as duration or the certificate awarded.</p>
+      {(form.highlights || []).map((item, index, highlights) => <div key={index} className="executive-highlight-row">
+        <label>Label<input value={item.label} maxLength={48} placeholder="Duration" onChange={event =>
+          setForm({ ...form, highlights: highlights.map((entry, position) => position === index ? { ...entry, label: event.target.value } : entry) })} /></label>
+        <label>Value<input value={item.value} maxLength={90} placeholder="Six weeks" onChange={event =>
+          setForm({ ...form, highlights: highlights.map((entry, position) => position === index ? { ...entry, value: event.target.value } : entry) })} /></label>
+        <button type="button" aria-label={'Remove highlight ' + (index + 1)} onClick={() => setForm({ ...form, highlights: highlights.filter((_, position) => position !== index) })}>Remove</button>
+      </div>)}
+      {(form.highlights?.length || 0) < 6 && <button type="button" onClick={() => setForm({ ...form, highlights: [...(form.highlights || []), { label: '', value: '' }] })}>Add highlight</button>}
+    </fieldset>
+    <fieldset><legend>Program overview</legend>
+      {marketingFields.map(([key, label]) => <RichTextField key={key} label={label} value={form[key]} onBusy={updateUploads}
+        onChange={value => setForm(current => ({ ...current, [key]: value }))} />)}
+    </fieldset>
+    <ExecutiveLandingEditor program={form} onBusy={updateUploads} uploading={uploads > 0}
+      setLanding={patch => setForm(current => ({ ...current, landing: { ...current.landing, ...patch } }))}
+      setText={(key, value) => setForm(current => ({ ...current, [key]: value }))}
+      deliveryMode={<DeliveryMode label="Course mode" value={form.courseMode}
+        onChange={courseMode => setForm({ ...form, courseMode: courseMode as ExecutiveProgram['courseMode'] })} />} />
     <fieldset><legend>Partner organisations</legend>
       <ProfileChoice label="Add a saved partner organisation" profiles={organisations.filter(item => ![form.organiser, ...form.partners].some(existing => existing.name.trim().toLowerCase() === item.name.trim().toLowerCase()))}
         caption={item => item.name} choose={partner => setForm(current => ({ ...current, partners: [...current.partners, partner] }))} />
@@ -126,6 +149,8 @@ function ProgramForm({ initial, submit, busy, draftKey, programs }: {
       {form.instructors.map((person, index) => <fieldset key={index}><legend>Instructor {index + 1}</legend>
         {instructorFields.map(([key, label]) => <Field key={key} label={label} value={person[key]}
           onChange={value => setForm({ ...form, instructors: form.instructors.map((item, position) => position === index ? { ...item, [key]: value } : item) })} />)}
+        <RichTextField label="Biography" value={person.bio} onBusy={updateUploads}
+          onChange={bio => setForm(current => ({ ...current, instructors: current.instructors.map((item, position) => position === index ? { ...item, bio } : item) }))} />
         <ExecutiveImageField label="Instructor photo" value={person.photo} onBusy={updateUploads}
           onChange={photo => setForm(current => ({ ...current, instructors: current.instructors.map((item, position) => position === index ? { ...item, photo } : item) }))} />
         <button type="button" disabled={uploads > 0} onClick={() => setForm({ ...form, instructors: form.instructors.filter((_, position) => position !== index) })}>Remove instructor</button>
@@ -142,6 +167,8 @@ function CohortForm({ initial, program, courses, submit, busy, draftKey }: {
 }) {
   const draft = useExecutiveDraft(draftKey, initial);
   const { form, setForm } = draft;
+  const [uploads, setUploads] = useState(0);
+  const updateUploads = (uploading: boolean) => setUploads(count => count + (uploading ? 1 : -1));
   const copy = !initial.slug && !!form.copiedFrom;
   const options = courses.filter(course => !course.deleted && (course.executiveCohortId
     ? course.executiveCohortId === initial._id
@@ -156,7 +183,7 @@ function CohortForm({ initial, program, courses, submit, busy, draftKey }: {
     const remaining = form.courses.filter(course => course.courseId !== courseId);
     setForm({ ...form, courses: selection === 'none' ? remaining : [...remaining, { courseId, isOptional: selection === 'optional' }] });
   };
-  return <form className="executive-editor" id="cohort-editor" onSubmit={event => { event.preventDefault(); if (!blocked && !busy) void draft.save(submit); }}>
+  return <form className="executive-editor" id="cohort-editor" onSubmit={event => { event.preventDefault(); if (!blocked && !busy && !uploads) void draft.save(submit); }}>
     <h3>{initial.slug ? 'Edit Cohort' : copy ? 'Duplicate Cohort' : 'Add Cohort'}</h3>
     <ExecutiveDraftTools {...draft} recovery={!!draft.recovery}>
       <ExecutiveProgramPage program={{ ...program, status: program.status === 'Draft' ? 'Published' : program.status }}
@@ -179,15 +206,16 @@ function CohortForm({ initial, program, courses, submit, busy, draftKey }: {
       <ul>{issues.map(issue => <li key={issue}>{issue}</li>)}</ul>
       {blocked && <p>You can save a draft or close registration while you finish.</p>}
     </section>}
-    <label>Cohort description<textarea value={form.description || ''} onChange={event => setForm({ ...form, description: event.target.value })} /></label>
+    <RichTextField label="Cohort description" value={form.description} onBusy={updateUploads}
+      onChange={description => setForm(current => ({ ...current, description }))} />
     <fieldset><legend>Dates and delivery</legend>
+      <p>The program hero shows the dates of the next published cohort.</p>
       <Field label="Cohort start date" type="date" value={form.startDate} onChange={startDate => setForm({ ...form, startDate })} />
       <Field label="Cohort end date" type="date" value={form.endDate} onChange={endDate => setForm({ ...form, endDate })} />
-      <label>Delivery format<select value={form.deliveryFormat || ''} onChange={event => setForm({ ...form, deliveryFormat: event.target.value })}>
-        <option value="">Select a format</option><option>Online</option><option>In person</option><option>Blended</option>
-      </select></label>
+      <DeliveryMode label="Delivery format" value={form.deliveryFormat} onChange={deliveryFormat => setForm({ ...form, deliveryFormat })} />
       <Field label="Venue or location" value={form.location} onChange={location => setForm({ ...form, location })} />
-      <label>Schedule and delivery details<textarea value={form.schedule || ''} onChange={event => setForm({ ...form, schedule: event.target.value })} /></label>
+      <RichTextField label="Schedule and delivery details" value={form.schedule} onBusy={updateUploads}
+        onChange={schedule => setForm(current => ({ ...current, schedule }))} />
     </fieldset>
     <fieldset><legend>Applications</legend>
       <label>Application method<select value={form.application} onChange={event => setForm({ ...form, application: event.target.value as ExecutiveCohort['application'] })}>
@@ -198,7 +226,11 @@ function CohortForm({ initial, program, courses, submit, busy, draftKey }: {
       <Field label="Applications open" type="date" value={form.opens} onChange={opens => setForm({ ...form, opens })} />
       <Field label="Applications close" type="date" value={form.closes} onChange={closes => setForm({ ...form, closes })} />
       <Field label="Cohort fee (INR)" type="number" value={form.fee} onChange={fee => setForm({ ...form, fee: Number(fee) })} />
-      {form.application === 'codin' && !!form.fee && <label>Payment instructions<textarea value={form.paymentInstructions || ''} onChange={event => setForm({ ...form, paymentInstructions: event.target.value })} /></label>}
+      {form.application === 'codin' && !!form.fee && <RichTextField label="Payment instructions" value={form.paymentInstructions} onBusy={updateUploads}
+        onChange={paymentInstructions => setForm(current => ({ ...current, paymentInstructions,
+          ...(current.dossier?.registrationCard ? { dossier: { ...current.dossier,
+            registrationCard: { ...current.dossier.registrationCard, paymentMarkdown: paymentInstructions } } } : {}),
+        }))} />}
     </fieldset>
     {!copy && <fieldset><legend>Certification track courses</legend>
       <Field label="Minimum credits" type="number" value={form.requiredCredits} onChange={requiredCredits => setForm({ ...form, requiredCredits: Number(requiredCredits) })} />
@@ -213,7 +245,7 @@ function CohortForm({ initial, program, courses, submit, busy, draftKey }: {
         {course.executiveCohortId && <Link to={'/academy/online/' + encodeURIComponent(course.slug) + '?learn=1&context=course'}>Edit modules</Link>}
       </div>)}
     </fieldset>}
-    <button className="action" disabled={busy || blocked}>{busy ? 'Saving…' : copy ? 'Copy to Draft Cohort' : 'Save Cohort'}</button>
+    <button className="action" disabled={busy || blocked || uploads > 0}>{busy ? 'Saving…' : uploads ? 'Uploading images…' : copy ? 'Copy to Draft Cohort' : 'Save Cohort'}</button>
   </form>;
 }
 function selection(courses: CohortCourse[], id: string) {
@@ -276,7 +308,7 @@ function applicationStatus(program: ExecutiveProgram, cohort: ExecutiveCohort, n
 function CohortOverview({ program }: { program: ExecutiveProgram }) {
   const now = useLifecycleNow();
   const addUrl = editExecutive(program.slug) + '&new=cohort';
-  return <section className="executive-cohort-overview" aria-labelledby="manage-cohorts">
+  return <section id="program-cohorts" className="executive-cohort-overview" aria-labelledby="manage-cohorts">
     <div className="executive-editor-row"><h3 id="manage-cohorts">Cohorts &amp; dates</h3>
       <Link className="action" to={addUrl + '#cohort-editor'}>{program.cohorts.length ? 'Add Cohort' : 'Add your first cohort'}</Link></div>
     {!program.cohorts.length ? <p>Set the dates, application window, and courses for the first offering of this program.</p>

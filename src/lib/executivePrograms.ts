@@ -17,17 +17,29 @@ export type ExecutiveSection = {
 };
 export type W2MDossier = {
   subPages?: { slug: string; title: string; type: string; content?: any; icon?: string; preview?: string }[];
-  registrationCard?: ParticipationRecord['registrationCard'] & { description?: string; paymentMarkdown?: string; paymentGatewayLink?: string; fees?: unknown[] };
+  registrationCard?: ParticipationRecord['registrationCard'] & { description?: string; paymentMarkdown?: string; paymentGatewayLink?: string; fees?: { category: string; fee: string }[] };
   longDescription?: string; image?: string; dates?: string; location?: string;
   associatedCentres?: string[]; associatedProjects?: string[]; associatedPeople?: string[];
   collaborators?: Organisation[]; sponsors?: Organisation[]; presenters?: { name: string; role?: string; affiliation?: string; photoUrl?: string; profileUrl?: string }[];
   supportOfficeText?: string; supportOfficeEmail?: string;
 };
+export const courseModes = ['Online', 'In person', 'Blended'] as const;
+export type CourseHighlight = { label: string; value: string };
+export type ExecutiveLandingContent = {
+  audiences?: { title: string; description: string }[];
+  outcomes?: { title: string; description: string }[];
+  qualifications?: { title: string; description: string }[];
+  awards?: { title: string; issuer: string; criteria: string; sampleImage?: string }[];
+  delivery?: { title: string; format: string; timing: string; description: string }[];
+  inclusions?: { title: string }[];
+  questions?: { question: string; answer: string }[];
+};
 export type ExecutiveProgram = {
   _id: string; __v: number; slug: string; title: string; description: string; status: string;
   pitch?: string; image?: string; imageAlt?: string; accent?: string; featured?: boolean;
   organiser: Organisation; partners: Organisation[]; instructors: ExecutiveInstructor[];
-  audience?: string; outcomes?: string; credential?: string; curriculum?: string;
+  audience?: string; outcomes?: string; qualifications?: string; credential?: string; curriculum?: string;
+  courseMode?: typeof courseModes[number]; highlights?: CourseHighlight[]; landing?: ExecutiveLandingContent;
   delivery?: string; admissions?: string; faq?: string; contact?: string;
   cohorts: ExecutiveCohort[]; sections?: ExecutiveSection[]; kind?: W2MProgramKind; dossier?: W2MDossier;
 };
@@ -40,6 +52,19 @@ export type ExecutiveCohort = {
   fee: number; paymentInstructions?: string; requiredCredits: number; requiredCoursesCount: number; courses: CohortCourse[];
   copiedFrom?: string; sections?: ExecutiveSection[]; dossier?: W2MDossier; legacyCourseSlug?: string;
 };
+
+export function nextScheduledCohort(cohorts: ExecutiveCohort[], now = Date.now()) {
+  let next: ExecutiveCohort | undefined;
+  let earliest = Infinity;
+  for (const cohort of cohorts) {
+    const start = dateBoundary(cohort.startDate);
+    if (cohort.status === 'Published' && start !== undefined && start > now && start < earliest && getEffectiveStatus(cohort, now) === 'Upcoming') {
+      next = cohort;
+      earliest = start;
+    }
+  }
+  return next;
+}
 
 export function cohortApplicationsOpen(cohort: ExecutiveCohort, now = Date.now()) {
   const opens = dateBoundary(cohort.opens);

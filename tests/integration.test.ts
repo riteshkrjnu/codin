@@ -180,8 +180,28 @@ test('HTTP content, access, revision, feed and session regression suite', {skip:
     assert.equal((await request('/enroll','POST',{courseSlug:'qa-phase-online'},'')).status,401);
     const executiveRoot = '/executive-programs';
     const programSections = [{ slug: 'extra-reading', title: 'Reading list', preview: 'Prepare for the program', markdown: 'Read the guide.', links: [{ name: 'Guide', url: '/resources/guide' }] }];
-    const programPayload = { title: 'Executive field methods', status: 'Draft', organiser: { name: 'Field Institute' }, partners: [{ name: 'CoDIN' }], featured: true, sections: programSections };
+    const programPayload = { title: 'Executive field methods', status: 'Draft', organiser: { name: 'Field Institute' }, partners: [{ name: 'CoDIN' }], featured: true, sections: programSections,
+      courseMode: 'Blended', highlights: [{ label: 'Duration', value: 'Six weeks' }, { label: '', value: 'Ignore this row' }],
+      audience: '**Practitioners** studying field methods.',
+      qualifications: '**Two years** of field experience or equivalent training.', credential: 'Certificate in field methods',
+      landing: {
+        audiences: [{ title: 'Researchers', description: 'Manage field projects.' }, { title: '', description: 'Incomplete entry' }],
+        outcomes: [{ title: 'Design a field study', description: '**Compare** field methods.' }],
+        qualifications: [{ title: 'Professional experience', description: '**Two years** or equivalent training.' }],
+        awards: [{ title: 'Certificate in applied research', issuer: 'Field Institute', criteria: '**Complete** the final project.',
+          sampleImage: 'https://res.cloudinary.com/demo/image/upload/sample-certificate.png' },
+          { title: 'Workshop certificate', issuer: 'Field Institute', criteria: 'Attend the workshop.' },
+          { title: '', issuer: 'Ignore incomplete entry' }],
+        delivery: [{ title: 'Kickoff', format: 'Online', timing: 'Week 1', description: 'Set project goals.' }],
+        inclusions: [{ title: 'Learning materials' }],
+        questions: [{ question: 'Are workshops recorded?', answer: '**Yes**, when consent permits.' }, { question: 'Unanswered' }],
+      },
+    };
     assert.equal((await request(executiveRoot, 'POST', programPayload, studentToken)).status, 403);
+    const invalidSample = await request(executiveRoot, 'POST', { ...programPayload, landing: {
+      awards: [{ title: 'Invalid sample', sampleImage: 'javascript:alert(1)' }],
+    } });
+    assert.equal(invalidSample.status, 400);
     const createdProgram = await request(executiveRoot, 'POST', programPayload);
     assert.equal(createdProgram.status, 201, JSON.stringify(createdProgram.data));
     const program = createdProgram.data.program;
@@ -193,6 +213,19 @@ test('HTTP content, access, revision, feed and session regression suite', {skip:
     assert.equal((await request(programUrl, 'PUT', { ...programPayload, status: 'Published', __v: program.__v })).status, 200);
     assert.equal((await request(programUrl, 'PUT', { ...programPayload, __v: program.__v })).status, 409);
     assert.equal((await request('/certifications/' + program._id)).status, 404);
+    const publicProgram = (await request(programUrl, 'GET', undefined, '')).data.program;
+    assert.equal(publicProgram.courseMode, 'Blended');
+    assert.deepEqual(publicProgram.highlights, [{ label: 'Duration', value: 'Six weeks' }]);
+    assert.equal(publicProgram.audience, programPayload.audience);
+    assert.equal(publicProgram.qualifications, programPayload.qualifications);
+    assert.equal(publicProgram.credential, programPayload.credential);
+    assert.deepEqual(publicProgram.landing.audiences, [programPayload.landing.audiences[0]]);
+    assert.deepEqual(publicProgram.landing.outcomes, programPayload.landing.outcomes);
+    assert.deepEqual(publicProgram.landing.qualifications, programPayload.landing.qualifications);
+    assert.deepEqual(publicProgram.landing.awards, programPayload.landing.awards.slice(0, 2));
+    assert.deepEqual(publicProgram.landing.delivery, programPayload.landing.delivery);
+    assert.deepEqual(publicProgram.landing.inclusions, programPayload.landing.inclusions);
+    assert.deepEqual(publicProgram.landing.questions, [programPayload.landing.questions[0]]);
 
     const executiveCourse = await db.collection('courses').insertOne({
       slug: 'qa-executive-course', title: 'Field practicum', status: 'Draft', credits: 2,
@@ -206,6 +239,8 @@ test('HTTP content, access, revision, feed and session regression suite', {skip:
       application: 'codin', registrationState: 'open', fee: 0, requiredCredits: 2, requiredCoursesCount: 1,
       closes: '2099-01-02', deliveryFormat: 'Blended', location: 'Field Institute',
       sections: [{ slug: 'extra-bring', title: 'Bring to class', markdown: 'A field notebook.' }],
+      dossier: { subPages: [{ slug: 'registration', title: 'Registration', type: 'registration',
+        content: { fees: [{ category: 'Community fellows', fee: 'Complimentary', internalCode: 'private' }] } }] },
       courses: [{ courseId: String(executiveCourse.insertedId), isOptional: false }],
     };
     const blockedCohort = await request(programUrl + '/cohorts', 'POST', { ...cohortPayload, endDate: '' });
@@ -224,6 +259,7 @@ test('HTTP content, access, revision, feed and session regression suite', {skip:
     assert.equal(publicCohortSummary.location, 'Field Institute');
     assert.equal(publicCohortSummary.closes, '2099-01-02');
     assert.equal(publicCohortSummary.fee, 0);
+    assert.deepEqual(publicCohortSummary.dossier.registrationCard.fees, [{ category: 'Community fellows', fee: 'Complimentary' }]);
     assert.deepEqual((await request(programUrl, 'GET', undefined, '')).data.program.sections, programSections);
     const publicCohort = (await request(firstUrl, 'GET', undefined, '')).data.program.cohorts.find((item: any) => item.slug === first.slug);
     assert.equal(publicCohort.sections[0].title, 'Bring to class');

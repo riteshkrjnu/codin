@@ -1,3 +1,4 @@
+import { RichText } from '../site/ui';
 import ConnectedWriting from '../features/writing/ConnectedWriting';
 import ParticipationActions from '../site/layout/ParticipationActions';
 import { registrationAvailability } from '../lib/participation';
@@ -2439,10 +2440,10 @@ const renderParticipation = () => (<section className="event-participation" aria
                   </div>
                 ) : (
                   <>
-                    <p className="text-xs text-ink/80 leading-relaxed mb-6 font-sans">
-                      {event.supportOfficeText ||
-                        "Need logistical assistance, boarding passes, fee waivers, or travel sponsorships?"}
-                    </p>
+                    <div className="text-xs text-ink/80 leading-relaxed mb-6 font-sans">
+                      <RichText text={event.supportOfficeText ||
+                        "Need logistical assistance, boarding passes, fee waivers, or travel sponsorships?"} />
+                    </div>
                     <a
                       href={`mailto:${event.supportOfficeEmail || "academy@diversity.org.in"}`}
                       className="inline-flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-brand-blue hover:underline whitespace-nowrap"

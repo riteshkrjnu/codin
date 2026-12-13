@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cohortApplicationsOpen, cohortCourseSelection, cohortPath, type ExecutiveCohort } from '../src/lib/executivePrograms';
+import { cohortApplicationsOpen, cohortCourseSelection, cohortPath, nextScheduledCohort, type ExecutiveCohort } from '../src/lib/executivePrograms';
 import { buildActivities } from '../src/site/activityFeed';
 
 const cohort: ExecutiveCohort = {
@@ -25,6 +25,16 @@ test('only required and selected optional courses count toward admission require
   assert.equal(cohortCourseSelection(cohort, []), null);
   assert.equal(cohortCourseSelection(cohort, ['b', 'other']), null);
   assert.equal(cohortCourseSelection({ ...cohort, requiredCredits: 5 }, ['b']), null);
+});
+
+test('the hero dates use the earliest future published cohort regardless of applications', () => {
+  const now = Date.parse('2026-06-01T00:00:00Z');
+  const next = { ...cohort, slug: 'july', startDate: '2026-07-01', endDate: '2026-07-30', registrationState: 'closed' as const };
+  const earlierDraft = { ...next, slug: 'draft', status: 'Draft', startDate: '2026-06-10' };
+  const earlierArchived = { ...earlierDraft, slug: 'archived', status: 'Archived' };
+  const laterOpen = { ...cohort, slug: 'august', startDate: '2026-08-01', endDate: '2026-08-30' };
+  assert.equal(nextScheduledCohort([laterOpen, earlierDraft, earlierArchived, cohort, next], now), next);
+  assert.equal(nextScheduledCohort([cohort, earlierDraft, { ...next, startDate: undefined }], now), undefined);
 });
 
 test('the Academy feed links public dated cohorts to their program', () => {

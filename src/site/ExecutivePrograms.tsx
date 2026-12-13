@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import ConnectedWriting from '../features/writing/ConnectedWriting';
 import { getEffectiveStatus } from '../lib/courseStatus';
 import { useLifecycleNow } from '../lib/lifecycleClock';
-import { cohortApplicationsOpen, cohortPath, executiveApi, executiveDirectory, programPath, type ExecutiveCohort, type ExecutiveProgram, type Organisation } from '../lib/executivePrograms';
+import { cohortApplicationsOpen, cohortPath, executiveApi, executiveDirectory, nextScheduledCohort, programPath, type ExecutiveCohort, type ExecutiveProgram, type Organisation } from '../lib/executivePrograms';
 import brandLogo from '../components/brand-logo.png';
 import { dateLabel, useSiteData } from './data';
 import { eventParticipationActions } from './eventParticipation';
@@ -12,11 +12,14 @@ import { Arrow, Badge, Empty, Heading, Image, RichText, SmartLink } from './ui';
 import { learningHref } from './layout/learningAccess';
 import RecordExperience, { type RecordSection } from './layout/RecordExperience';
 import RecordContent from './layout/RecordContent';
+import ExecutiveLandingDetails, { ExecutiveFaculty } from './ExecutiveLandingDetails';
 import './theme/executive-programs.css';
+import './theme/executive-landing.css';
 
 export const executiveManage = '/admin?tab=certifications&kind=executive';
 export const editExecutive = (slug: string, cohort?: string) => executiveManage + '&program=' + encodeURIComponent(slug)
   + (cohort ? '&cohort=' + encodeURIComponent(cohort) : '');
+export const manageExecutiveCohorts = (slug: string) => editExecutive(slug) + '#program-cohorts';
 
 export async function executiveRequest<T>(path = '', token?: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
   const response = await fetch(executiveApi + path, {
@@ -29,9 +32,9 @@ export async function executiveRequest<T>(path = '', token?: string, method = 'G
   return result as T;
 }
 
-function Mark({ organisation }: { organisation: Organisation }) {
+function Mark({ organisation, primary = false }: { organisation: Organisation; primary?: boolean }) {
   const logo = organisation.logo || (/^codin$/i.test(organisation.name) ? brandLogo : '');
-  return <SmartLink to={organisation.website} className="executive-mark">
+  return <SmartLink to={organisation.website} className={'executive-mark' + (primary ? ' executive-mark-primary' : '')}>
     {logo && <Image src={logo} alt="" />}<span>{organisation.name}</span>
   </SmartLink>;
 }
@@ -47,7 +50,7 @@ function ProgramCards({ programs }: { programs: ExecutiveProgram[] }) {
     <div>
       <p className="eyebrow">{program.organiser.name}</p>
       <h3><Link to={programPath(program.slug, program.kind)}>{program.title} <Arrow /></Link></h3>
-      {program.description && <p>{program.description}</p>}
+      {program.description && <p>{executiveExcerpt(program.description, 210)}</p>}
       {!!program.partners.length && <><p className="eyebrow">In partnership with</p><Partners organisations={program.partners} /></>}
     </div>
   </article>)}</div>;
@@ -167,18 +170,16 @@ function Apply({ program, cohort, preview }: { key?: string; program: ExecutiveP
   </section>;
 }
 
-function CohortFacts({ cohort, heading }: { cohort: ExecutiveCohort; heading?: string }) {
-  const facts = [
-    ['Dates', formatDates(cohort)],
-    ['Application deadline', dateLabel(cohort.closes)],
-    ['Fee', typeof cohort.fee === 'number' ? feeLabel(cohort.fee) : ''],
-    ['Delivery', [cohort.deliveryFormat, cohort.location].filter(Boolean).join(' · ')],
-  ].filter(([, value]) => value);
-  if (!facts.length) return null;
-  return <div className="executive-next-cohort">
-    {heading && <h2>{heading}</h2>}
-    <dl>{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
-  </div>;
+function HeroCohortDates({ cohort, label, details }: { cohort: ExecutiveCohort; label: string; details?: string }) {
+  const dates = [...new Set([cohort.startDate, cohort.endDate].filter((date): date is string => !!date))];
+  return <section className="executive-next-cohort" aria-label={label}>
+    <p className="executive-cohort-label">{label}</p>
+    <p className="executive-cohort-date">{dates.length ? dates.map((date, index) => <span key={date}>
+      {index > 0 && ' – '}<time dateTime={date}>{dateLabel(date)}</time>
+    </span>) : 'Dates to be announced'}</p>
+    {details && <Link className="executive-cohort-date-link" to={details}>{cohort.title} <Arrow /></Link>}
+    {cohort.closes && <p className="executive-cohort-deadline">Applications close <time dateTime={cohort.closes}>{dateLabel(cohort.closes)}</time></p>}
+  </section>;
 }
 
 function SignInLink() {
@@ -198,7 +199,7 @@ export default function ExecutiveDetail() {
   const loadKey = JSON.stringify([slug, cohortSlug, preview, token]);
   const [loaded, setLoaded] = useState<{ key: string; program?: ExecutiveProgram; error?: string }>();
   useEffect(() => {
-    const legacy: Record<string, string> = { '#apply': 'apply', '#cohort-curriculum': 'curriculum', '#instructors': 'instructors', '#cohorts': 'cohorts', '#contact': 'contact' };
+    const legacy: Record<string, string> = { '#apply': 'apply', '#cohort-curriculum': 'curriculum', '#cohorts': 'cohorts', '#contact': 'contact' };
     const section = legacy[location.hash];
     const current = new URLSearchParams(location.search);
     if (!section || current.has('section')) return;
@@ -238,17 +239,8 @@ export default function ExecutiveDetail() {
 type ExecutiveChapter = RecordSection & { body?: ReactNode };
 
 function executiveExcerpt(value: string, length: number) {
-  const text = value.replace(/<[^>]*>/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[#*\x60]/g, '').replace(/\s+/g, ' ').trim();
+  const text = value.replace(/<[^>]*>/g, '').replace(/!\[[^\]]*\]\([^)]+\)/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[#*\x60]/g, '').replace(/\s+/g, ' ').trim();
   return text.length <= length ? text : text.slice(0, length).trimEnd() + '…';
-}
-
-function InstructorProfiles({ program }: { program: ExecutiveProgram }) {
-  return <div className="executive-instructors">{program.instructors.map((person, index) => <article key={person.name + index}>
-    {person.photo && <Image src={person.photo} alt="" />}
-    <h3><SmartLink to={person.profile}>{person.name}</SmartLink></h3>
-    {(person.role || person.affiliation) && <p>{[person.role, person.affiliation].filter(Boolean).join(' · ')}</p>}
-    {person.bio && <RichText text={person.bio} />}
-  </article>)}</div>;
 }
 
 function CourseOutline({ program, cohort }: { program: ExecutiveProgram; cohort: ExecutiveCohort }) {
@@ -265,52 +257,44 @@ function executiveChapters(program: ExecutiveProgram, cohort: ExecutiveCohort | 
   const dossier = cohort ? cohort.dossier : program.dossier;
   const shared = dossier?.subPages || [];
   const registration = shared.find(section => section.type === 'registration');
-  const chapters: ExecutiveChapter[] = shared.filter(section => section.type !== 'registration');
-  if (!cohort && registration) chapters.push(registration);
+  const chapters: ExecutiveChapter[] = [];
   const addText = (slug: string, heading: string, text?: string) => {
-    if (text?.trim() && !chapters.some(section => section.slug === slug)) chapters.push({ slug, title: heading, type: 'markdown', content: { markdown: text } });
+    if (text?.trim() && !chapters.some(section => section.slug === slug)) chapters.push({
+      slug, title: heading, type: 'markdown', preview: executiveExcerpt(text, 155), content: { markdown: text },
+    });
   };
-  const introduction = dossier?.longDescription || cohort?.description || program.description || program.pitch;
-  const overview = [
-    ['Who should attend', program.audience], ['Learning outcomes', program.outcomes], ['Credential', program.credential],
-  ].filter(([, text]) => text?.trim());
-  if ((introduction || overview.length) && !chapters.some(section => section.slug === 'overview' || section.type === 'course_overview')) chapters.push({
-    slug: 'overview', title: cohort ? 'About this cohort' : 'Program overview',
-    preview: introduction || overview.map(([heading]) => heading).join(' · '),
-    body: <div className="dossier-reading">
-      {introduction && <RichText text={introduction} />}
-      {overview.map(([heading, text]) => <div key={heading}><h3>{heading}</h3><RichText text={text} /></div>)}
-    </div>,
-  });
+  chapters.push(...shared.filter(section => section.type !== 'registration'));
+  if (!cohort && registration && (registration.content?.deadline || registration.content?.instructions?.length)) {
+    chapters.push({ ...registration, content: { ...registration.content, fees: [] } });
+  }
+  const description = dossier?.longDescription || cohort?.description || program.description;
+  if (!shared.some(section => section.type === 'course_overview' && section.content?.description === description)) {
+    addText('overview', cohort ? 'About this cohort' : 'Program overview', description);
+  }
   if (cohort) {
     if ((cohort.courses.length || program.curriculum) && !chapters.some(section => section.slug === 'curriculum')) chapters.push({
       slug: 'curriculum', title: 'Curriculum and courses', preview: cohort.courses.map(course => course.title).filter(Boolean).join(' · ') || program.curriculum,
       body: <CourseOutline program={program} cohort={cohort} />,
     });
-    if (!chapters.some(section => section.type === 'schedule' || section.slug === 'schedule')) addText('schedule', 'Schedule and delivery', cohort.schedule || program.delivery);
+    if (!chapters.some(section => section.type === 'schedule' || section.slug === 'schedule')) addText('schedule', 'Schedule', cohort.schedule);
   } else {
     addText('curriculum', 'Curriculum', program.curriculum);
-    addText('delivery', 'How you’ll learn', program.delivery);
   }
-  if (program.instructors.length) chapters.push({
-    slug: 'instructors', title: 'Program instructors', preview: program.instructors.map(person => person.name).join(' · '),
-    body: <InstructorProfiles program={program} />,
-  });
   if (cohort) {
     chapters.push({ slug: 'apply', type: 'registration', title: 'Applications',
-      preview: [formatDates(cohort), cohort.closes && 'Apply by ' + dateLabel(cohort.closes), feeLabel(cohort.fee)].filter(Boolean).join(' · '),
-      body: <>{program.admissions && <RichText text={program.admissions} />}{registration && <RecordContent section={registration} />}<Apply key={cohort.slug} program={program} cohort={cohort} preview={preview} /></> });
+      preview: [formatDates(cohort), cohort.closes && 'Apply by ' + dateLabel(cohort.closes)].filter(Boolean).join(' · '),
+      body: <>{registration && <RecordContent section={{ ...registration, content: { ...registration.content, fees: [] } }} />}
+        <Apply key={cohort.slug} program={program} cohort={cohort} preview={preview} /></> });
   } else {
-    addText('admissions', 'Admissions and fees', program.admissions);
     chapters.push({ slug: 'cohorts', title: 'Cohorts',
       preview: program.cohorts.slice(0, 3).map(item => [item.title, formatDates(item)].filter(Boolean).join(' · ')).join(' / ') || 'Dates will be posted here.',
       body: <CohortCards program={program.status === 'Published' ? program : { ...program, cohorts: program.cohorts.map(item => ({ ...item, registrationState: 'closed' })) }} now={now} preview={preview} /> });
   }
-  addText('faq', 'Frequently asked questions', program.faq);
   addText('contact', 'Contact', program.contact);
-  if (dossier?.presenters?.length) chapters.push({ slug: 'presenters', title: 'Presenters', type: 'list', content: dossier.presenters });
+  const presenters = dossier?.presenters?.filter(person => !program.instructors.some(instructor =>
+    instructor.name.trim().toLowerCase() === person.name?.trim().toLowerCase()));
+  if (presenters?.length) chapters.push({ slug: 'presenters', title: 'Presenters', type: 'list', content: presenters });
   if (dossier?.sponsors?.length) chapters.push({ slug: 'sponsors', title: 'Sponsors', body: <Partners organisations={dossier.sponsors} /> });
-  if (cohort && dossier?.collaborators?.length) chapters.push({ slug: 'cohort-partners', title: 'Cohort partners', body: <Partners organisations={dossier.collaborators} /> });
   if (dossier?.supportOfficeText || dossier?.supportOfficeEmail) chapters.push({ slug: 'support-office', title: 'Support office',
     body: <div className="dossier-reading"><RichText text={dossier.supportOfficeText} />{dossier.supportOfficeEmail &&
       <SmartLink to={'mailto:' + dossier.supportOfficeEmail}>{dossier.supportOfficeEmail}</SmartLink>}</div> });
@@ -338,36 +322,54 @@ export function ExecutiveProgramPage({ program, cohort, preview = false, inline 
   const { user } = useAuth();
   const { data } = useSiteData();
   const [params] = useSearchParams();
+  const { hash } = useLocation();
   const now = useLifecycleNow();
   const suffix = preview ? '?preview=1' : '';
   const canEdit = ['admin', 'superadmin'].includes(user?.role || '');
-  const activeCohorts = program.status === 'Published' ? [...program.cohorts]
+  const activeCohorts = program.status === 'Published' ? program.cohorts.filter(item => item.status === 'Published')
     .sort((a, b) => (a.startDate || '9999').localeCompare(b.startDate || '9999')) : [];
-  const open = activeCohorts.find(item => cohortApplicationsOpen(item, now));
-  const next = open || activeCohorts.find(item => getEffectiveStatus(item, now) === 'Upcoming');
-  const codinCredited = [program.organiser, ...program.partners].some(organisation => /^codin$|^council for diversity and innovation$/i.test(organisation.name));
+  const next = nextScheduledCohort(activeCohorts, now);
+  const open = next && cohortApplicationsOpen(next, now) ? next : activeCohorts.find(item => cohortApplicationsOpen(item, now));
+  const upcoming = activeCohorts.find(item => getEffectiveStatus(item, now) === 'Upcoming');
+  const ongoing = activeCohorts.find(item => getEffectiveStatus(item, now) === 'Ongoing');
   const title = (cohort ? cohort.title : program.title) || (cohort ? 'Untitled cohort' : 'Untitled program');
-  const intro = cohort?.description || program.pitch || program.description;
+  const intro = program.pitch || executiveExcerpt(cohort?.description || program.description, 240);
   const brand = { '--executive-accent': program.accent || '#338477' } as CSSProperties;
   const readerStyle = { ...brand, '--site-nav-height': '0px' } as CSSProperties;
-  const suggestedCohort = cohort || next;
-  const applicationOpen = !!cohort && program.status === 'Published' && cohortApplicationsOpen(cohort, now);
   const sectionLink = (slug: string) => '?' + new URLSearchParams({ ...Object.fromEntries(params), section: slug });
-  const highlights = [
-    ['Who it’s for', program.audience], ['What you’ll learn', program.outcomes], ['Credential', program.credential],
-  ].filter(([, text]) => text?.trim());
+  const applicationOpen = !!cohort && program.status === 'Published' && cohortApplicationsOpen(cohort, now);
   const heroImage = cohort?.dossier?.image || program.image;
-  const splitHero = !heroImage && !!suggestedCohort;
-  const heroDetails = <div className="executive-hero-details">
-        {suggestedCohort && <CohortFacts cohort={suggestedCohort} heading={!cohort ? suggestedCohort.title : undefined} />}
-        {cohort ? <Link className="action" to={sectionLink('apply')} data-preview-section="apply">{applicationOpen ? 'Apply for this cohort' : 'View application details'} <Arrow /></Link>
-          : next ? <Link className="action" to={cohortPath(program.slug, next.slug, program.kind) + (open ? '?section=apply' + (preview ? '&preview=1' : '') : suffix)}>{open ? 'Apply for ' : 'View '}{next.title} <Arrow /></Link>
-          : <Link className="action" to={sectionLink(program.contact && !program.cohorts.length ? 'contact' : 'cohorts')} data-preview-section={program.contact && !program.cohorts.length ? 'contact' : 'cohorts'}>{program.contact && !program.cohorts.length ? 'Program enquiries' : 'Explore cohorts'} <Arrow /></Link>}
-  </div>;
+  const highlights = (program.highlights || []).filter(item => item.label.trim() && item.value.trim());
+  const applicationLink = cohort
+    ? { to: sectionLink('apply'), section: 'apply', label: applicationOpen ? 'Apply now' : 'Application details' }
+    : open && !inline
+      ? { to: cohortPath(program.slug, open.slug, program.kind) + (preview ? '?preview=1&section=apply' : '?section=apply'),
+          label: next && next.slug !== open.slug ? 'Apply for ' + open.title : 'Apply now' }
+      : { to: sectionLink('cohorts'), section: 'cohorts', label: open ? 'Apply now' : 'View cohorts' };
+  const partners = [...program.partners];
+  for (const partner of cohort?.dossier?.collaborators || []) {
+    if (![program.organiser, ...partners].some(item => item.name.trim().toLowerCase() === partner.name.trim().toLowerCase())) partners.push(partner);
+  }
+  const codinCredited = [program.organiser, ...partners].some(organisation =>
+    /^(codin|council for diversity and innovation(?: \(codin\))?)$/i.test(organisation.name));
+  const highlightedCohort = cohort || next || upcoming || ongoing;
+  const cohortLabel = cohort ? 'Cohort dates' : next ? 'Next cohort' : upcoming ? 'Upcoming cohort' : 'Current cohort';
+  const applyAction = <Link className="action" to={applicationLink.to} data-preview-section={applicationLink.section}>
+    {applicationLink.label} <Arrow />
+  </Link>;
   return <div className="executive-site" style={brand}
     onClickCapture={inline ? event => {
       const link = (event.target as HTMLElement).closest('a');
-      if (!link || link.getAttribute('href')?.startsWith('#') || link.closest('.record-contents')) return;
+      if (!link || link.closest('.record-contents')) return;
+      const href = link.getAttribute('href');
+      if (href?.startsWith('#')) {
+        const target = href.length > 1 ? event.currentTarget.querySelector('#' + CSS.escape(href.slice(1))) : null;
+        if (target) {
+          event.preventDefault();
+          target.scrollIntoView({ block: 'start' });
+        }
+        return;
+      }
       event.preventDefault();
       event.stopPropagation();
       if (link.dataset.previewSection) {
@@ -378,33 +380,45 @@ export function ExecutiveProgramPage({ program, cohort, preview = false, inline 
     {preview && <div className="executive-preview-banner">{inline ? 'Preview of your unsaved edits. Applications are disabled here.' : 'Preview of the saved page. Applications are disabled here.'}
       {!inline && <Link to={editExecutive(program.slug, cohort?.slug)}>Back to editor</Link>}</div>}
     <header className="executive-header">
-      <div><span className="eyebrow">Run by</span><Mark organisation={program.organiser} /></div>
+      <div className="executive-brandline">
+        <Mark organisation={program.organiser} primary />
+        {!!partners.length && <div className="executive-header-partners">
+          <span>In partnership with</span><Partners organisations={partners} />
+        </div>}
+      </div>
       <nav aria-label="Program navigation">
         {cohort && <Link to={programPath(program.slug, program.kind) + suffix}>Program overview</Link>}
-        <a href="#sections">Explore sections</a>
         {canEdit && !preview && <Link to={editExecutive(program.slug, cohort?.slug) + '&editor=1'}>Edit {cohort ? 'Cohort' : 'Program'}</Link>}
+        {canEdit && !preview && !cohort && <Link to={manageExecutiveCohorts(program.slug)}>Manage cohorts</Link>}
         {!preview && (user ? <Link to="/profile">My learning</Link> : <SignInLink />)}
       </nav>
     </header>
-    <section className={'executive-hero' + (splitHero ? ' executive-hero-split' : '')} id="program-overview">
-      <div className="executive-hero-copy"><p className="eyebrow">{cohort ? program.title : program.kind === 'residential' ? 'W2M Residential Program' : 'Executive Development Program'}</p>
+    <section className="executive-hero" id="program-overview">
+      <div className="executive-hero-copy">
+        <p className="eyebrow">{cohort ? program.title : program.kind === 'residential' ? 'W2M Residential Program' : 'Executive Development Program'}</p>
         <h1>{title}</h1>
-        {intro && <p>{executiveExcerpt(intro, 300)}</p>}
-        {!splitHero && heroDetails}
+        {intro && <div className="executive-hero-intro"><RichText text={intro} /></div>}
+        <div className="executive-hero-actions">
+          {applyAction}
+          {program.instructors.some(person => person.name.trim()) && <a href="#instructors">Meet the instructors <span aria-hidden="true">↓</span></a>}
+          <a href="#course-details">Explore the course <span aria-hidden="true">↓</span></a>
+        </div>
+        {highlightedCohort && <HeroCohortDates cohort={highlightedCohort} label={cohortLabel}
+          details={!cohort ? cohortPath(program.slug, highlightedCohort.slug, program.kind) + suffix : undefined} />}
       </div>
-      {splitHero && heroDetails}
-      {heroImage && <Image src={heroImage} alt={heroImage === program.image ? program.imageAlt || '' : ''} />}
-    </section>
-    {(highlights.length > 0 || program.instructors.length > 0 || program.partners.length > 0) && <section className="executive-summary" aria-label="Program at a glance">
-      {!!highlights.length && <dl className="executive-summary-facts">{highlights.map(([label, text]) => <div key={label}><dt>{label}</dt><dd>{executiveExcerpt(text!, 170)}</dd></div>)}</dl>}
-      {!!program.instructors.length && <div className="executive-faculty-summary">
-        <Link to={sectionLink('instructors')} data-preview-section="instructors">Program instructors <Arrow /></Link>
-        <ul>{program.instructors.slice(0, 3).map((person, index) => <li key={person.name + index}>
-          {person.photo && <Image src={person.photo} alt="" />}<span><strong>{person.name}</strong>{person.role && <small>{person.role}</small>}</span>
-        </li>)}</ul>
+      {(heroImage || highlights.length > 0) && <div className="executive-hero-feature">
+        {heroImage && <Image src={heroImage} alt={heroImage === program.image ? program.imageAlt || '' : ''} loading="eager" fetchPriority="high" />}
+        {!!highlights.length && <div className="executive-highlights">
+          <h2>Course highlights</h2>
+          <dl>{highlights.map((item, index) => <div key={index}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}</dl>
+        </div>}
       </div>}
-      {!!program.partners.length && <div className="executive-partner-summary"><p className="eyebrow">In partnership with</p><Partners organisations={program.partners} /></div>}
-    </section>}
+    </section>
+    <ExecutiveFaculty instructors={program.instructors} />
+    <div id="course-details">
+      <ExecutiveLandingDetails program={program} cohort={cohort} referenceCohort={cohort || open || highlightedCohort} application={applyAction}
+        inline={inline} requested={hash.slice(1) || params.get('section') || params.get('tab')} />
+    </div>
     <section className="executive-section-index" id="sections" aria-label={cohort ? 'Explore the cohort' : 'Explore the program'}>
       <h2>{cohort ? 'Explore this cohort' : 'Explore the program'}</h2>
       <RecordExperience key={cohort?.slug || 'program'} title={title} sections={executiveChapters(program, cohort, now, preview, data)} embedded={inline}

@@ -42,7 +42,11 @@ export function ExecutiveFaculty({ instructors, inReader }: { instructors: Execu
               {person.affiliation && <p className="executive-faculty-affiliation">{person.affiliation}</p>}
             </div>
           </div>
-          {person.bio?.trim() && <div className="executive-faculty-bio"><RichText text={person.bio} /></div>}
+          {person.bio?.trim() && <details className="executive-faculty-bio">
+            <summary><span className="executive-bio-excerpt">{person.bio.replace(/!\[[^\]]*\]\([^)]+\)/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/<[^>]+>|[*#`]/g, '')}</span>
+              <span className="executive-bio-expand">Read biography</span><span className="executive-bio-collapse">Hide biography</span></summary>
+            <RichText text={person.bio} />
+          </details>}
         </li>;
       })}
     </ul>
@@ -60,9 +64,9 @@ function landingContent(program: ExecutiveProgram, referenceCohort?: ExecutiveCo
   const venue = referenceCohort?.location;
   const feeDossier = referenceCohort?.dossier || program.dossier;
   const registration = feeDossier?.subPages?.find(section => section.type === 'registration');
-  const feeRows: { category: string; fee: string }[] = referenceCohort?.feeTiers?.length
+  const feeRows: { category: string; fee: string }[] = referenceCohort?.feeTiers !== undefined
     ? referenceCohort.feeTiers.filter(tier => tier.label.trim()).map(tier => ({ category: tier.label, fee: tier.amount ? '₹' + tier.amount.toLocaleString('en-IN') : 'Free' }))
-    : (Array.isArray(registration?.content?.fees) ? registration.content.fees : feeDossier?.registrationCard?.fees || [])
+    : (feeDossier?.registrationCard?.fees?.length ? feeDossier.registrationCard.fees : Array.isArray(registration?.content?.fees) ? registration.content.fees : [])
       .filter(item => item?.category && item?.fee);
   const price = typeof referenceCohort?.fee === 'number' && !feeRows.length
     ? (referenceCohort.fee ? '₹' + referenceCohort.fee.toLocaleString('en-IN') : 'Free') : '';
@@ -78,7 +82,7 @@ function landingContent(program: ExecutiveProgram, referenceCohort?: ExecutiveCo
     [outcomesVisible, 'outcomes', 'What you’ll learn'],
     [qualificationsVisible, 'qualifications', 'Qualifications'],
     [awardsVisible, 'credential', 'Awarded credentials'],
-    [deliveryVisible, 'delivery', 'Course mode'],
+    [deliveryVisible, 'delivery', 'Program mode'],
     [feesVisible, 'admissions', 'Fee details'],
     [program.instructors.some(person => person.name.trim()), 'instructors', 'Program instructors'],
     [faqVisible, 'faq', 'FAQ'],
@@ -133,7 +137,7 @@ export default function ExecutiveLandingDetails({ program, cohort, referenceCoho
           <div>
             <h3>{item.title}</h3>
             {item.issuer?.trim() && <p className="executive-award-issuer">Awarded by <strong>{item.issuer}</strong></p>}
-            {item.criteria?.trim() && <RichText text={item.criteria} />}
+            {item.criteria?.trim() && <div className="executive-award-criteria"><h4>Requirements</h4><RichText text={item.criteria} /></div>}
           </div>
           {item.sampleImage && <figure className="executive-certificate-sample">
             <SmartLink to={item.sampleImage} target="_blank" rel="noreferrer">
@@ -147,7 +151,7 @@ export default function ExecutiveLandingDetails({ program, cohort, referenceCoho
     </section>}
     {show('delivery') && <section className="executive-delivery-layout" id={id('delivery')}>
       <div className="executive-delivery-intro">
-        {!chapter && <h2>Course mode</h2>}
+        {!chapter && <h2>Program mode</h2>}
         {(mode || venue) && <dl>{mode && <div><dt>Format</dt><dd>{mode}</dd></div>}{venue && <div><dt>Location</dt><dd>{venue}</dd></div>}</dl>}
         {program.delivery && <RichText text={program.delivery} />}
       </div>

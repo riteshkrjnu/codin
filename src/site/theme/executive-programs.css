@@ -259,3 +259,15 @@
   .codin-site .executive-floating-apply .executive-apply-button { writing-mode: horizontal-tb; padding: .55rem .9rem; }
   .codin-site .executive-program-reader .record-reader-content { padding-bottom: 5rem; }
 }
+
+.codin-site .executive-cohort-hero {
+  color: var(--executive-dark);
+  background: color-mix(in srgb, var(--executive-accent) 11%, var(--executive-paper));
+  border-bottom: 1px solid #ccd3cb;
+}
+.codin-site .executive-cohort-hero :is(.eyebrow, .executive-hero-cohort, .executive-hero-intro, .executive-cohort-deadline) { color: var(--executive-dark); }
+.codin-site .executive-cohort-hero .executive-next-cohort { background: var(--executive-paper); border-color: #ccd3cb; border-inline-start-color: var(--executive-accent); }
+.codin-site .executive-cohort-hero .executive-apply-button { color: #fffdf8; background: var(--executive-dark); border-color: var(--executive-dark); }
+.codin-site .executive-cohort-hero .executive-apply-button:hover { background: color-mix(in srgb, var(--executive-dark) 85%, black); }
+.codin-site .executive-cohort-hero .executive-hero-feature > img { aspect-ratio: 16 / 10; }
+.codin-site .executive-cohort-hero .executive-hero-cohort .activity-state { vertical-align: middle; margin-left: .4rem; }

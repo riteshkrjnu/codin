@@ -2,14 +2,14 @@ import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 're
 import ExecutiveImageField from './ExecutiveImageField';
 import EventFormModal from './EventFormModal';
 import RichTextField from './RichTextField';
-import ExecutiveLandingEditor from './ExecutiveLandingEditor';
+import ExecutiveLandingEditor, { ProgramModulesEditor } from './ExecutiveLandingEditor';
 import { ExecutiveDraftTools, useExecutiveDraft } from './ExecutiveDraft';
 import { useAuth } from '../context/AuthContext';
 import { dateLabel } from '../site/data';
 import { useLifecycleNow } from '../lib/lifecycleClock';
 import { dateBoundary } from '../lib/courseStatus';
 import { Link, useSearchParams } from 'react-router-dom';
-import { cohortApplicationsOpen, cohortPath, cohortReadiness, courseModes, executiveDirectory, programPath, type CohortCourse, type ExecutiveCohort, type ExecutiveInstructor, type ExecutiveProgram, type Organisation, type W2MDossier, type W2MProgramKind } from '../lib/executivePrograms';
+import { cohortApplicationsOpen, cohortPath, cohortReadiness, courseModes, executiveDirectory, programModules, programOverview, programPath, type CohortCourse, type ExecutiveCohort, type ExecutiveInstructor, type ExecutiveProgram, type Organisation, type W2MDossier, type W2MProgramKind } from '../lib/executivePrograms';
 import { ExecutiveProgramPage, editExecutive, executiveManage, executiveRequest, manageExecutiveCohorts } from '../site/ExecutivePrograms';
 
 type CourseOption = { _id: string; __v?: number; title: string; slug: string; status: string; description?: string; credits?: number; storedStatus?: string; publicationState?: string; executiveCohortId?: string; deleted?: boolean; linkedCerts?: unknown[]; certIds?: unknown[] };
@@ -24,8 +24,8 @@ const blankCohort: ExecutiveCohort = {
   fee: 0, requiredCredits: 0, requiredCoursesCount: 0, courses: [],
 };
 const marketingFields = [
-  ['description', 'Program description'], ['pitch', 'Hero introduction'],
-  ['curriculum', 'Curriculum'], ['contact', 'Program contact'],
+  ['description', 'Full description'], ['pitch', 'Short summary'],
+  ['curriculum', 'Module notes'], ['contact', 'Program contact'],
 ] as const;
 const partnerFields = [['name', 'Name'], ['website', 'Website link']] as const;
 const instructorFields = [['name', 'Name'], ['role', 'Role'], ['affiliation', 'Affiliation'], ['profile', 'Profile link']] as const;
@@ -110,7 +110,7 @@ function ProgramForm({ initial, submit, busy, draftKey, programs }: {
       <Field label="Describe the cover image for screen readers" value={form.imageAlt} onChange={imageAlt => setForm({ ...form, imageAlt })} />
     </fieldset>
     <label className="executive-check"><input type="checkbox" checked={!!form.featured} onChange={event => setForm({ ...form, featured: event.target.checked })} /> Feature on the homepage</label>
-    <fieldset className="executive-highlight-editor"><legend>Hero course highlights</legend>
+    <fieldset className="executive-highlight-editor"><legend>Program highlights</legend>
       <p>Add up to six short facts visitors can scan, such as duration or the certificate awarded.</p>
       {(form.highlights || []).map((item, index, highlights) => <div key={index} className="executive-highlight-row">
         <label>Label<input value={item.label} maxLength={48} placeholder="Duration" onChange={event =>
@@ -122,13 +122,20 @@ function ProgramForm({ initial, submit, busy, draftKey, programs }: {
       {(form.highlights?.length || 0) < 6 && <button type="button" onClick={() => setForm({ ...form, highlights: [...(form.highlights || []), { label: '', value: '' }] })}>Add highlight</button>}
     </fieldset>
     <fieldset><legend>Program overview</legend>
-      {marketingFields.map(([key, label]) => <RichTextField key={key} label={label} value={form[key]} onBusy={updateUploads}
+      {initial.slug && <p>Edit the short summary and full description in Core Details.</p>}
+      {marketingFields.filter(([key]) => !initial.slug || (key !== 'pitch' && key !== 'description')).map(([key, label]) => <RichTextField key={key} label={label} value={form[key]} onBusy={updateUploads}
         onChange={value => setForm(current => ({ ...current, [key]: value }))} />)}
     </fieldset>
+    <fieldset><legend>Modules</legend>
+      <ProgramModulesEditor modules={programModules(form)} change={modules => setForm(current => ({ ...current, modules }))}
+        onBusy={updateUploads} uploading={uploads > 0} />
+    </fieldset>
+    <label className="executive-check"><input type="checkbox" checked={!!form.groupNominations}
+      onChange={event => setForm({ ...form, groupNominations: event.target.checked })} /> Invite group applications and organisational nominations</label>
     <ExecutiveLandingEditor program={form} onBusy={updateUploads} uploading={uploads > 0}
       setLanding={patch => setForm(current => ({ ...current, landing: { ...current.landing, ...patch } }))}
       setText={(key, value) => setForm(current => ({ ...current, [key]: value }))}
-      deliveryMode={<DeliveryMode label="Course mode" value={form.courseMode}
+      deliveryMode={<DeliveryMode label="Program mode" value={form.courseMode}
         onChange={courseMode => setForm({ ...form, courseMode: courseMode as ExecutiveProgram['courseMode'] })} />} />
     <fieldset><legend>Partner organisations</legend>
       <ProfileChoice label="Add a saved partner organisation" profiles={organisations.filter(item => ![form.organiser, ...form.partners].some(existing => existing.name.trim().toLowerCase() === item.name.trim().toLowerCase()))}
@@ -169,6 +176,18 @@ function CohortForm({ initial, program, courses, submit, busy, draftKey }: {
   const { form, setForm } = draft;
   const [uploads, setUploads] = useState(0);
   const updateUploads = (uploading: boolean) => setUploads(count => count + (uploading ? 1 : -1));
+  const storedRegistration = form.dossier?.subPages?.find(page => page.type === 'registration');
+  const legacyFees: { category: string; fee: string }[] = form.feeTiers === undefined
+    ? form.dossier?.registrationCard?.fees?.length ? form.dossier.registrationCard.fees : Array.isArray(storedRegistration?.content?.fees) ? storedRegistration.content.fees : []
+    : [];
+  const importedFees = legacyFees.map(item => {
+    const fee = String(item.fee ?? '').trim();
+    const amount = /^(complimentary(?: \/ free)?|free|nil)$/i.test(fee) ? 0
+      : /^(?:(?:INR|₹)\s*)?\d[\d,]*(?:\.\d{1,2})?(?:\s*INR)?$/i.test(fee) ? Number(fee.replace(/[^\d.]/g, '')) : NaN;
+    return { label: item.category?.trim(), amount };
+  });
+  const canImportFees = !!importedFees.length && importedFees.every(tier => tier.label && Number.isFinite(tier.amount)) &&
+    new Set(importedFees.map(tier => tier.label.toLowerCase())).size === importedFees.length;
   const copy = !initial.slug && !!form.copiedFrom;
   const options = courses.filter(course => !course.deleted && (course.executiveCohortId
     ? course.executiveCohortId === initial._id
@@ -227,6 +246,11 @@ function CohortForm({ initial, program, courses, submit, busy, draftKey }: {
       <Field label="Applications close" type="date" value={form.closes} onChange={closes => setForm({ ...form, closes })} />
       <fieldset><legend>Fee tiers</legend>
         <p>Add a name and price for each tier. CoDIN applicants choose a tier when applying.</p>
+        {!!legacyFees.length && <div><p>Previously published fee table</p>
+          <ul>{legacyFees.map((tier, index) => <li key={index}>{tier.category} · {tier.fee}</li>)}</ul>
+          {canImportFees && <button type="button" className="executive-secondary-action"
+            onClick={() => setForm({ ...form, feeTiers: importedFees })}>Use these as fee tiers</button>}
+        </div>}
         {(form.feeTiers || []).map((tier, index, tiers) => <div className="executive-editor-row" key={index}>
           <Field label={`Tier ${index + 1} name`} value={tier.label} required onChange={label =>
             setForm({ ...form, feeTiers: tiers.map((item, position) => position === index ? { ...item, label } : item) })} />
@@ -320,6 +344,39 @@ function applicationStatus(program: ExecutiveProgram, cohort: ExecutiveCohort, n
   return 'Closed';
 }
 
+type GroupNomination = {
+  _id: string; organisation: string; contact: string; email: string; groupSize: number;
+  cohortTitle: string; note: string; createdAt: string;
+};
+
+function NominationInbox({ program, token }: { key?: string; program: ExecutiveProgram; token: string }) {
+  const [nominations, setNominations] = useState<GroupNomination[]>();
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  async function load() {
+    setLoading(true);
+    setError('');
+    try {
+      setNominations((await executiveRequest<{ nominations: GroupNomination[] }>('/' + encodeURIComponent(program.slug) + '/nominations', token)).nominations);
+    } catch (failure) {
+      setError((failure as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }
+  return <details className="executive-editor" onToggle={event => { if (event.currentTarget.open && !nominations && !loading && !error) void load(); }}>
+    <summary>Group nominations</summary>
+    <button type="button" className="executive-secondary-action" onClick={load} disabled={loading}>{loading ? 'Loading…' : 'Refresh nominations'}</button>
+    {error && <p role="alert">{error}</p>}
+    {nominations?.length === 0 && <p>No group nominations received.</p>}
+    {!!nominations?.length && <ul>{nominations.map(item => <li key={item._id}>
+      <strong>{item.organisation}</strong> · {item.groupSize} participants {item.cohortTitle && ' · ' + item.cohortTitle} · {dateLabel(item.createdAt)}
+      <p>{item.contact} · <a href={'mailto:' + item.email}>{item.email}</a></p>
+      {item.note && <p>{item.note}</p>}
+    </li>)}</ul>}
+  </details>;
+}
+
 function CohortOverview({ program }: { program: ExecutiveProgram }) {
   const now = useLifecycleNow();
   const addUrl = editExecutive(program.slug) + '&new=cohort';
@@ -354,27 +411,35 @@ function dossierRecord(record: ExecutiveProgram | ExecutiveCohort) {
     chapters.push({ slug: section.slug, title: section.title, type: 'markdown',
       content: { teaser: section.preview, markdown: [section.markdown, ...links].filter(Boolean).join('\n\n') } });
   }
+  if (isProgram) {
+    const index = chapters.findIndex(page => page.type === 'course_overview');
+    const savedOverview = chapters[index];
+    const sharedOverview = { ...(savedOverview || {}), slug: savedOverview?.slug || 'program-modules', title: 'Modules',
+      type: 'course_overview', content: { ...savedOverview?.content, modules: programModules(record) } };
+    if (index < 0) chapters.unshift(sharedOverview);
+    else chapters[index] = sharedOverview;
+  }
   return {
     ...saved, _id: record._id, __v: record.__v, slug: record.slug, title: record.title,
-    description: record.description, type: 'W2M Residential Course', isCourse: true,
+    description: isProgram ? record.pitch || record.description : record.description, type: 'W2M Residential Course', isCourse: true,
     status: record.status === 'Published' ? 'Upcoming' : record.status,
-    ...(isProgram ? { image: record.image, collaborators: record.partners }
+    ...(isProgram ? { image: record.image, longDescription: programOverview(record), collaborators: record.partners }
       : { startDate: record.startDate, endDate: record.endDate, location: record.location, fee: record.fee,
           registrationState: record.registrationState, registrationCard: {
-            ...saved.registrationCard, buttonLink: saved.registrationCard?.buttonLink || record.applicationUrl,
+            ...saved.registrationCard, buttonLink: record.applicationUrl || saved.registrationCard?.buttonLink,
             paymentMarkdown: saved.registrationCard?.paymentMarkdown || record.paymentInstructions,
           } }),
     subPages: chapters,
   };
 }
 
-function SharedW2MEditor({ selected, setup, heading, token, save, close }: {
+function SharedW2MEditor({ selected, setup, heading, token, save, close, modulesLink }: {
   key?: string; selected: ExecutiveProgram | ExecutiveCohort; setup: ReactNode; heading: string; token: string;
-  save: (record: any) => Promise<void>; close: () => void;
+  modulesLink?: ReactNode; save: (record: any) => Promise<void>; close: () => void;
 }) {
   const record = useMemo(() => dossierRecord(selected), [selected]);
   return <EventFormModal isOpen isCourse token={token} heading={heading} setup={setup}
-    eventToEdit={record} saveRecord={save} onClose={close} onSuccess={() => {}} />;
+    eventToEdit={record} saveRecord={save} cohortModulesLink={modulesLink} onClose={close} onSuccess={() => {}} />;
 }
 
 function ConversionForm({ course, busy, submit }: {
@@ -442,19 +507,24 @@ export default function ExecutiveProgramEditor({ token, courses }: { token: stri
     if (!program) return;
     const selected = cohort || program;
     const status = ['Draft', 'Archived'].includes(record.status) ? record.status : 'Published';
-    const dossier: W2MDossier = record;
+    const modules = record.subPages?.find((page: any) => page.type === 'course_overview')?.content?.modules;
+    const dossier: W2MDossier = { ...record, subPages: [
+      ...(record.subPages || []).filter((page: any) => page.type !== 'course_overview'),
+      ...(selected.dossier?.subPages || []).filter(page => page.type === 'course_overview'),
+    ] };
     const payload = cohort
       ? { ...cohort, title: record.title, description: record.description, startDate: record.startDate, endDate: record.endDate,
-          location: record.location, fee: record.fee, registrationState: record.registrationState, status, dossier, sections: [],
+          location: record.location, fee: cohort.fee, registrationState: record.registrationState, status, dossier, sections: [],
           application: /^https?:\/\//i.test(record.registrationCard?.buttonLink || '') ? 'organiser' : 'codin',
           applicationUrl: record.registrationCard?.buttonLink || '', paymentInstructions: record.registrationCard?.paymentMarkdown }
-      : { ...program, title: record.title, description: record.description, image: record.image, status,
+      : { ...program, title: record.title, pitch: record.description, description: record.longDescription, image: record.image, status,
+          ...(Array.isArray(modules) && JSON.stringify(modules) !== JSON.stringify(programModules(program)) ? { modules } : {}),
           partners: record.collaborators, dossier, sections: [] };
     const path = '/' + encodeURIComponent(program.slug) + (cohort ? '/cohorts/' + encodeURIComponent(cohort.slug) : '');
     await executiveRequest(path, token, 'PUT', { ...payload, __v: selected.__v });
     await refresh();
     window.dispatchEvent(new Event('codin-content-updated'));
-    setNotice('Shared course details saved.');
+    setNotice(cohort ? 'Cohort details saved.' : 'Program details saved.');
   }
 
   async function convert(course: CourseOption, title: string, organisation: string, kind: W2MProgramKind) {
@@ -474,6 +544,7 @@ export default function ExecutiveProgramEditor({ token, courses }: { token: stri
   const openEditor = (form: ReactNode, selected: ExecutiveProgram | ExecutiveCohort, heading: string) =>
     <SharedW2MEditor key={selected.slug + ':' + ('cohorts' in selected ? 'program' : 'cohort')} selected={selected} token={token}
       heading={heading} setup={settings(form)} save={saveDossier}
+      modulesLink={cohort && <Link className="executive-editor-link" to={editExecutive(program!.slug) + '&editor=1'}>Edit shared program modules</Link>}
       close={() => setQuery(new URLSearchParams({ tab: 'certifications', kind: 'executive', program: program!.slug, ...(cohort ? { cohort: cohort.slug } : {}) }))} />;
 
   return <section className="executive-admin">
@@ -489,6 +560,7 @@ export default function ExecutiveProgramEditor({ token, courses }: { token: stri
           <Link to={programPath(program.slug, program.kind) + '?preview=1'}>Preview program</Link>
           {program.status !== 'Draft' && <Link to={programPath(program.slug, program.kind)}>View program ↗</Link>}</nav>
         <CohortOverview program={program} />
+        <NominationInbox key={program.slug} program={program} token={token} />
         {cohort || mode === 'cohort' ? <>
           {(() => {
             const form = <CohortForm key={cohort ? cohort.slug + ':' + cohort.__v : (source?.slug || 'new-cohort')} initial={cohort || { ...blankCohort, copiedFrom: source?.slug }}

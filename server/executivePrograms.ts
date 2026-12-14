@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Router } from 'express';
 import mongoose from 'mongoose';
 import { cohortApplicationsOpen, cohortCourseSelection, cohortReadiness, courseModes, isExecutiveCohortSlug, type ExecutiveCohort, type ExecutiveLandingContent } from '../src/lib/executivePrograms';
@@ -70,7 +71,7 @@ function dossier(input: unknown) {
 function feeSummary(details: any) {
   const pages = Array.isArray(details?.subPages) ? details.subPages : [];
   const registration = pages.find(page => page?.type === 'registration');
-  const fees = registration?.content?.fees || details?.registrationCard?.fees;
+  const fees = details?.registrationCard?.fees?.length ? details.registrationCard.fees : registration?.content?.fees;
   return entries(fees).map(item => ({ category: text(item?.category, 120), fee: text(item?.fee, 120) }))
     .filter(item => item.category && item.fee);
 }
@@ -112,6 +113,10 @@ function programPatch(body: any) {
   const executive = {
     ...Object.fromEntries(programFields.map(field => [field, text(body[field])])),
     image: url(body.image, true), accent, organiser, featured: body.featured === true,
+    ...(body.modules !== undefined ? { modules: entries(body.modules).map(item => ({
+      title: text(item?.title, 150), duration: text(item?.duration, 100), description: text(item?.description),
+    })).filter(item => item.title) } : {}),
+    ...(body.groupNominations !== undefined ? { groupNominations: body.groupNominations === true } : {}),
     ...(body.qualifications !== undefined ? { qualifications: text(body.qualifications) } : {}),
     ...(body.courseMode !== undefined ? { courseMode: courseModes.find(mode => mode === body.courseMode) || '' } : {}),
     ...(body.landing !== undefined ? { landing: landingContent(body.landing) } : {}),
@@ -218,7 +223,10 @@ export function installExecutivePrograms(router: Router, auth: any, models: { Ce
       ...pick(program, ['_id', '__v', 'slug', 'title', 'description', 'status']), ...program.executive,
       cohorts: await Promise.all(cohorts.map((cohort: any) => admin
         ? courseViews(cohort, admin)
-        : { ...pick(cohort, ['_id', 'slug', 'title', 'status', 'startDate', 'endDate', 'registrationState', 'fee']), ...pick(cohort.executiveCohort, ['opens', 'closes', 'location', 'deliveryFormat', 'application', 'applicationUrl', 'feeTiers']), dossier: { registrationCard: {
+        : { ...pick(cohort, ['_id', 'slug', 'title', 'status', 'startDate', 'endDate', 'registrationState', 'fee']), ...pick(cohort.executiveCohort, ['opens', 'closes', 'location', 'deliveryFormat', 'application', 'applicationUrl', 'feeTiers']), dossier: {
+            subPages: (cohort.executiveCohort.dossier?.subPages || []).filter((page: any) => page?.type === 'course_overview')
+              .map((page: any) => ({ ...pick(page, ['slug', 'title', 'type']), content: { modules: entries(page.content?.modules).map(item => pick(item, ['title', 'description', 'duration'])) } })),
+            registrationCard: {
             ...pick(cohort.executiveCohort.dossier?.registrationCard, ['actionPhases', 'paymentDeadline']),
             fees: feeSummary(cohort.executiveCohort.dossier),
           } } })),
@@ -352,6 +360,44 @@ export function installExecutivePrograms(router: Router, auth: any, models: { Ce
       program.cohorts = [...program.cohorts.filter(item => item.slug !== cohort.slug), cohort];
     }
     res.json({ program });
+  }));
+  let nominationWindowEnds = 0;
+  const nominationAttempts = new Map<string, number>();
+  const nominationCollection = () => mongoose.connection.collection('executive_group_nominations');
+  router.post(root + '/:program/nominations', handle(async (req, res) => {
+    const now = Date.now();
+    if (now >= nominationWindowEnds) {
+      nominationWindowEnds = now + 60_000;
+      nominationAttempts.clear();
+    }
+    const source = req.ip || 'unknown';
+    const attempts = nominationAttempts.get(source) || 0;
+    if (attempts >= 20) fail(429, 'Too many submissions. Try again in a minute.');
+    nominationAttempts.set(source, attempts + 1);
+    const program = await findProgram(req.params.program);
+    if (program.status !== 'Published' || program.executive.groupNominations !== true) fail(404, 'Group nominations are unavailable.');
+    const cohortSlug = text(req.body?.cohort, 180);
+    const cohort = cohortSlug ? await findCohort(program, cohortSlug) : undefined;
+    if (cohort && cohort.status !== 'Published') fail(404, 'Group nominations are unavailable for this cohort.');
+    const organisation = text(req.body?.organisation, 180);
+    const contact = text(req.body?.contact, 120);
+    const email = text(req.body?.email, 254).toLowerCase();
+    const groupSize = Number(req.body?.groupSize);
+    if (!organisation || !contact || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ||
+      !Number.isSafeInteger(groupSize) || groupSize < 1) fail(400, 'Enter your organisation, contact name, email and expected group size.');
+    const note = text(req.body?.note, 1000);
+    const identity = { programId: program._id, cohortSlug, email, organisation, contact, groupSize, note };
+    const id = createHash('sha256').update(JSON.stringify(identity)).digest('hex');
+    await nominationCollection().updateOne({ _id: id } as any, {
+      $setOnInsert: { ...identity, cohortTitle: cohort?.title || '', createdAt: new Date() },
+    }, { upsert: true });
+    res.status(201).json({ received: true });
+  }));
+  router.get(root + '/:program/nominations', auth, handle(async (req, res) => {
+    const program = await findProgram(req.params.program, req.user);
+    res.set('Cache-Control', 'no-store');
+    const nominations = await nominationCollection().find({ programId: program._id }).sort({ createdAt: -1 }).limit(200).toArray();
+    res.json({ nominations });
   }));
   router.get(root + '/:program', handle(async (req, res) => {
     res.json({ program: await programView(await findProgram(req.params.program)) });

@@ -81,6 +81,7 @@ interface EventFormModalProps {
   heading?: string;
   saveRecord?: (record: any) => Promise<void>;
   setup?: React.ReactNode;
+  cohortModulesLink?: React.ReactNode;
 }
 
 export default function EventFormModal({
@@ -89,7 +90,7 @@ export default function EventFormModal({
   eventToEdit,
   isCourse: isCourseProp,
   token,
-  onSuccess, heading, saveRecord, setup
+  onSuccess, heading, saveRecord, setup, cohortModulesLink
 }: EventFormModalProps) {
   const [editorError, setEditorError] = useState('');
   const savingRecord = React.useRef(false);
@@ -529,7 +530,7 @@ export default function EventFormModal({
       setActionPhases(eventToEdit.registrationCard?.actionPhases||[]);
       if (eventToEdit.registrationCard) {
         setRegTitle(eventToEdit.registrationCard.title || 'Secure Your Spot');
-        setRegDesc(eventToEdit.registrationCard.description || 'Exclusive cohort limited to 15 participants for deep mentorship.');
+        setRegDesc(eventToEdit.registrationCard.description || (saveRecord ? '' : 'Exclusive cohort limited to 15 participants for deep mentorship.'));
         setRegBtnText(eventToEdit.registrationCard.buttonText || 'Apply for Admission');
         setRegBtnLink(eventToEdit.registrationCard.buttonLink || '');
         setRegHighlights(Array.isArray(eventToEdit.registrationCard.highlights) ? eventToEdit.registrationCard.highlights.join(', ') : '');
@@ -591,7 +592,7 @@ export default function EventFormModal({
           }
           return p;
         });
-        setCustomPages(eventToEdit.isCourse||isResidentialCourse(eventToEdit)?courseOverviewPages({...eventToEdit,subPages:syncedPages}):syncedPages);
+        setCustomPages(!saveRecord && (eventToEdit.isCourse || isResidentialCourse(eventToEdit)) ? courseOverviewPages({...eventToEdit,subPages:syncedPages}) : syncedPages);
         setActiveSubTabSlug(eventToEdit.subPages[0]?.slug || 'overview');
       } else {
         const initialPages: any[] = [
@@ -603,7 +604,7 @@ export default function EventFormModal({
             content: { teaser: '', markdown: '' }
           }
         ];
-        if (existingFees.length > 0 || initialFee > 0) {
+        if (!saveRecord && (existingFees.length > 0 || initialFee > 0)) {
           initialPages.push({
             slug: 'registration',
             title: 'Registration & Fees',
@@ -616,7 +617,7 @@ export default function EventFormModal({
             }
           });
         }
-        setCustomPages(eventToEdit.isCourse||isResidentialCourse(eventToEdit)?courseOverviewPages({...eventToEdit,subPages:initialPages}):initialPages);
+        setCustomPages(saveRecord ? [] : eventToEdit.isCourse||isResidentialCourse(eventToEdit)?courseOverviewPages({...eventToEdit,subPages:initialPages}):initialPages);
         setActiveSubTabSlug('overview');
       }
     } else {
@@ -976,7 +977,7 @@ export default function EventFormModal({
 
     // Safeguard fees list so tiers and pricing are NEVER lost or overwritten with empty arrays
     let effectiveFeesList = [...draftFeesList];
-    if (effectiveFeesList.length === 0) {
+    if (effectiveFeesList.length === 0 && !saveRecord) {
       // Check if customPages registration tab has existing fees
       const regTab = customPages.find(p => p.type === 'registration');
       if (regTab && regTab.content && Array.isArray(regTab.content.fees) && regTab.content.fees.length > 0) {
@@ -1005,15 +1006,16 @@ export default function EventFormModal({
     // Synchronize customPages registration tab fees with effectiveFeesList
     let finalSubPages = customPages.map(p => {
       if (p.type === 'registration') {
-        const feesToUse = effectiveFeesList.length > 0 ? effectiveFeesList : (p.content?.fees && p.content.fees.length > 0 ? p.content.fees : []);
-        const instructionsToUse = (draftInstructionsList && draftInstructionsList.length > 0)
+        const feesToUse = cohortModulesLink ? p.content?.fees || []
+          : saveRecord || effectiveFeesList.length > 0 ? effectiveFeesList : p.content?.fees || [];
+        const instructionsToUse = (saveRecord || draftInstructionsList.length > 0)
           ? draftInstructionsList
-          : (p.content?.instructions && p.content.instructions.length > 0 ? p.content.instructions : ['Please complete online registration to confirm your seat.']);
+          : (p.content?.instructions && p.content.instructions.length > 0 ? p.content.instructions : saveRecord ? [] : ['Please complete online registration to confirm your seat.']);
         return {
           ...p,
           content: {
             ...(p.content || {}),
-            deadline: regDeadlineText.trim() || p.content?.deadline || '',
+            deadline: saveRecord ? regDeadlineText.trim() : regDeadlineText.trim() || p.content?.deadline || '',
             fees: feesToUse,
             instructions: instructionsToUse
           }
@@ -1023,7 +1025,7 @@ export default function EventFormModal({
     });
 
     // If fee tiers or paid rates or registration tab is needed, ensure a Registration Dossier chapter exists
-    if (!finalSubPages.some(p => p.type === 'registration') && (effectiveFeesList.length > 0 || finalFee > 0 || isFreeEvent)) {
+    if (!saveRecord && !finalSubPages.some(p => p.type === 'registration') && (effectiveFeesList.length > 0 || finalFee > 0 || isFreeEvent)) {
       finalSubPages.push({
         title: 'Registration & Fees',
         slug: 'registration',
@@ -1037,7 +1039,7 @@ export default function EventFormModal({
       });
     }
 
-    if(isCourseParam)finalSubPages=courseOverviewPages({...eventToEdit,type:finalType,subPages:finalSubPages});
+    if(isCourseParam && !saveRecord)finalSubPages=courseOverviewPages({...eventToEdit,type:finalType,subPages:finalSubPages});
 
     const savedEventObj = {
       ...(eventToEdit || {}),
@@ -1267,11 +1269,12 @@ export default function EventFormModal({
           <div className="border border-ink p-6 mb-8 space-y-6 bg-paper/5 animate-fade-in">
             <h3 className="font-serif text-lg font-black font-bold text-ink">Admission Card &amp; Payment Configuration</h3>
             <p className="font-mono text-[9px] text-ink/50 uppercase leading-snug">
-              Configure details shown in the active admission registration sidebar, including the registration fee schedules or payment sandbox links.
+              {saveRecord ? 'Manage application actions and payment instructions here.' : 'Configure registration and fee details for this event.'}
             </p>
 
+            {cohortModulesLink && <p>Set the cohort’s fee and tiers under <button type="button" className="underline" onClick={() => setActiveEditorTab('setup')}>Cohort setup → Applications</button>.</p>}
             {/* ADMISSION & REGISTRATION FEE CONFIGURATION */}
-            <div className="border border-ink bg-white p-5 space-y-4 shadow-[4px_4px_0px_rgba(0,0,0,1)]">
+            {!cohortModulesLink && <div className="border border-ink bg-white p-5 space-y-4 shadow-[4px_4px_0px_rgba(0,0,0,1)]">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-ink/10 pb-3">
                 <div>
                   <div className="font-mono text-[10px] font-black uppercase tracking-wider text-brand-orange flex items-center gap-1.5">
@@ -1279,7 +1282,7 @@ export default function EventFormModal({
                     Registration Fee &amp; Admissions Pricing
                   </div>
                   <p className="font-mono text-[9px] text-ink/60 uppercase mt-0.5">
-                    Controls fee displayed on admission cards and reconciles seamlessly with the Registration Dossier chapter.
+                    {saveRecord ? 'These prices appear in Fee details when there is no cohort pricing.' : 'Controls the fee displayed on admission cards and in the registration chapter.'}
                   </p>
                 </div>
 
@@ -1378,18 +1381,18 @@ export default function EventFormModal({
                       Registration Fee Tiers / Category Pricing Schedules
                     </span>
                     <span className="font-mono text-[8px] text-ink/50 uppercase">
-                      Reconciled with Registration Tab in Dossier Pages ({draftFeesList.length} active categories)
+                      {saveRecord ? 'Program fee categories' : 'Registration fee categories'} ({draftFeesList.length} active categories)
                     </span>
                   </div>
                   <div className="flex items-center gap-2">
-                    <button
+                    {!saveRecord && <button
                       type="button"
                       onClick={handleEnsureRegistrationTabInDossier}
                       className="px-2 py-1 text-[8px] font-mono font-bold uppercase tracking-wider bg-white border border-ink hover:bg-zinc-100 cursor-pointer shadow-[1px_1px_0px_rgba(0,0,0,1)] active:translate-y-0.5"
                       title="Syncs this fee schedule to a public Dossier page"
                     >
                       {customPages.some(p => p.type === 'registration') ? '✓ Dossier Tab Active' : '+ Add to Dossier Tabs'}
-                    </button>
+                    </button>}
                     <span className="font-mono text-[8px] uppercase px-2 py-0.5 bg-brand-blue/10 text-brand-blue border border-brand-blue/30 font-bold">
                       ⚡ Auto-Synchronized
                     </span>
@@ -1483,7 +1486,7 @@ export default function EventFormModal({
                   </div>
                 )}
               </div>
-            </div>
+            </div>}
             <ParticipationPhaseEditor value={actionPhases} onChange={setActionPhases}/>
             <div className="grid sm:grid-cols-2 gap-6 animate-fade-in text-xs">
               <div>
@@ -1920,14 +1923,18 @@ export default function EventFormModal({
           {/* CHAPTERS / DOSSIER TAB CONTENT SECTIONS */}
           {activeEditorTab === 'dossiers' && (
           <div className="border-b border-ink/10 pb-8 space-y-6 animate-fade-in">
-            <h3 className="font-serif text-lg font-black font-bold">Interactive Event Dossier Chapters</h3>
-            {(isCourseProp||eventToEdit?.isCourse||isResidentialCourse({type:eventType})||newPageType==='course_overview')&&<CourseOverviewEditor record={{...eventToEdit,type:eventType,subPages:customPages}} onChange={setCustomPages} onBusy={updateMediaUploads}/>}
+            <h3 className="font-serif text-lg font-black font-bold">{saveRecord ? cohortModulesLink ? "Cohort pages" : "Program pages" : "Interactive Event Dossier Chapters"}</h3>
+            {cohortModulesLink ? <p>The program’s public modules are shared across cohorts. {cohortModulesLink}</p>
+              : (saveRecord || isCourseProp || eventToEdit?.isCourse || isResidentialCourse({type:eventType}) || newPageType === 'course_overview') &&
+                <CourseOverviewEditor record={{...eventToEdit,type:eventType,subPages:customPages}} onChange={setCustomPages}
+                  onBusy={updateMediaUploads} program={!!saveRecord} uploading={mediaUploads > 0} />}
 
             {/* INTERACTIVE MOVABLE & EDITABLE SUB-TABS BAR */}
             <div className="space-y-2 select-none mb-4">
               <span className="block text-[9px] font-black uppercase tracking-wider text-ink/40">Dossier active tabs list ({customPages.length} chapters) — Drag and Drop or click arrows to reorder, click title to edit</span>
               <div className="flex flex-wrap gap-2 items-center bg-zinc-100 p-2.5 border border-ink/35 rounded">
                 {customPages.map((cp, cIdx) => {
+                  if (saveRecord && cp.type === 'course_overview') return null;
                   const isActive = (editingPageSlug === cp.slug || activeSubTabSlug === cp.slug);
                   return (
                     <div 
@@ -1945,7 +1952,7 @@ export default function EventFormModal({
                         }}
                         className="cursor-pointer select-none"
                       >
-                        {cp.title} <span className="font-sans font-normal opacity-50 lowercase">({cp.type})</span>
+                        {saveRecord && cp.type === 'registration' ? 'Application instructions' : cp.title} <span className="font-sans font-normal opacity-50 lowercase">({cp.type})</span>
                       </span>
                       
                       {/* Sub-tab quick reorder and delete actions */}
@@ -2038,10 +2045,10 @@ export default function EventFormModal({
                   <label className="block text-[8px] font-black uppercase mb-1">Tab Segment Architecture</label>
                   <select className="w-full p-2 border border-ink bg-white font-bold" value={newPageType} onChange={e => setNewPageType(e.target.value)}>
                     <option value="markdown">Text (Markdown with Buttons & Helper)</option>
-                    <option value="course_overview">Course overview · module titles and details</option>
+                    {!saveRecord && <option value="course_overview">Course overview · module titles and details</option>}
                     <option value="dates">Deadlines</option>
                     <option value="schedule">List (Schedule with Dates & Details)</option>
-                    <option value="registration">Registration Fee & Instruction Guidelines</option>
+                    <option value="registration">{saveRecord ? "Application instructions" : "Registration Fee & Instruction Guidelines"}</option>
                     <option value="list">Presenter List</option>
                     <option value="logistics">Logistics Details (Supports Map & Markdown Helper)</option>
                     <option value="committees">Committees List Grouping (Supports Photos)</option>
@@ -2768,6 +2775,7 @@ export default function EventFormModal({
                       <input type="text" placeholder="e.g. Midnight, June 14, 2026" className="w-full p-2 border border-ink bg-white text-xs" value={regDeadlineText} onChange={e => setRegDeadlineText(e.target.value)} />
                     </div>
 
+                    {!saveRecord && <>
                     <div>
                       <label className="block text-[8px] font-black uppercase mb-1 font-mono">Category Label</label>
                       <input type="text" placeholder="e.g. For PhD Scholar" className="w-full p-2 border border-ink bg-white text-xs" value={regFeeCategory} onChange={e => setRegFeeCategory(e.target.value)} />
@@ -2806,6 +2814,7 @@ export default function EventFormModal({
                         ))}
                       </div>
                     )}
+                    </>}
                   </div>
 
                   {/* INSTRUCTIONS (With Markdown Toolbar and Live Preview) */}

@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react';
-import type { ExecutiveLandingContent, ExecutiveProgram } from '../lib/executivePrograms';
+import type { ExecutiveLandingContent, ExecutiveProgram, ProgramModule } from '../lib/executivePrograms';
 import ExecutiveImageField from './ExecutiveImageField';
 import RichTextField from './RichTextField';
 
@@ -87,13 +87,7 @@ export default function ExecutiveLandingEditor({ program, setLanding, setText, d
         change={outcomes => setLanding({ outcomes })} {...rowControls} />
       <ExistingText label="Existing learning outcomes" value={program.outcomes} onChange={value => setText('outcomes', value)} onBusy={onBusy} />
     </fieldset>
-    <fieldset><legend>Curriculum</legend>
-      <Rows rows={landing.curriculum} blank={{ title: '', duration: '', description: '' }} name="Curriculum module" limit={50}
-        fields={[{ name: 'title', label: 'Module title' }, { name: 'duration', label: 'Timing or duration', max: 100 },
-          { name: 'description', label: 'Topics and activities', kind: 'rich' }]}
-        change={curriculum => setLanding({ curriculum })} {...rowControls} />
-    </fieldset>
-    <fieldset><legend>Course mode and delivery</legend>
+    <fieldset><legend>Program mode and delivery</legend>
       {deliveryMode}
       <Rows rows={landing.delivery} blank={{ title: '', format: '', timing: '', description: '' }} name="Delivery step" limit={12}
         fields={[{ name: 'title', label: 'Step name' }, { name: 'format', label: 'Format', max: 80 },
@@ -101,8 +95,8 @@ export default function ExecutiveLandingEditor({ program, setLanding, setText, d
         change={delivery => setLanding({ delivery })} {...rowControls} />
       <RichTextField label="Delivery notes" value={program.delivery} onBusy={onBusy} onChange={value => setText('delivery', value)} />
     </fieldset>
-    <fieldset><legend>Fee details</legend>
-      <p>Set the amount in Cohort setup and any fee categories in Admissions &amp; Fees.</p>
+    <fieldset><legend>Fee details and inclusions</legend>
+      <p>Set each cohort’s prices and tiers under Cohort setup → Applications.</p>
       <Rows rows={landing.inclusions} blank={{ title: '' }} name="Included item" limit={12}
         fields={[{ name: 'title', label: 'What the fee covers', max: 160 }]} change={inclusions => setLanding({ inclusions })} {...rowControls} />
       <RichTextField label="Fee and admissions notes" value={program.admissions} onBusy={onBusy} onChange={value => setText('admissions', value)} />
@@ -114,4 +108,14 @@ export default function ExecutiveLandingEditor({ program, setLanding, setText, d
       <ExistingText label="Existing FAQ text" value={program.faq} onChange={value => setText('faq', value)} onBusy={onBusy} />
     </fieldset>
   </>;
+}
+
+export function ProgramModulesEditor({ modules, change, onBusy, uploading }: {
+  modules: ProgramModule[]; change: (modules: ProgramModule[]) => void;
+  onBusy: (busy: boolean) => void; uploading: boolean;
+}) {
+  return <Rows<ProgramModule> rows={modules} blank={{ title: '', duration: '', description: '' }} name="Module" limit={50}
+    fields={[{ name: 'title', label: 'Module title' }, { name: 'duration', label: 'Timing or duration', max: 100 },
+      { name: 'description', label: 'Details and components', kind: 'rich' }]}
+    change={change} onBusy={onBusy} uploading={uploading} />;
 }

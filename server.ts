@@ -1200,13 +1200,14 @@ async function startServer() {
     next();
   };
 
-  // Every write requires a real session, including legacy routes that accepted a user ID.
+  // Content writes require a real session. The public nomination form is an intake route.
   apiRouter.use(async (req, res, next) => {
     try {
       if (/^\/(login|register|register-confirm|forgot-password[^/]*|reset-password[^/]*|auth\/)/.test(req.path)) return next();
       const user = await optionalAuth(req);
       (req as any).user = user;
-      if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !user) return res.status(401).json({ error: 'Sign in required' });
+      const nominationIntake = req.method === 'POST' && /^\/executive-programs\/[^/]+\/nominations\/?$/.test(req.path);
+      if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !user && !nominationIntake) return res.status(401).json({ error: 'Sign in required' });
       if (/^\/(profile(?:\/|$)|change-password$|enroll$)/.test(req.path)) {
         if (!user) return res.status(401).json({ error: 'Sign in required' });
         req.body.userId = String(user._id);

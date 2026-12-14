@@ -182,7 +182,8 @@ test('HTTP content, access, revision, feed and session regression suite', {skip:
     const programSections = [{ slug: 'extra-reading', title: 'Reading list', preview: 'Prepare for the program', markdown: 'Read the guide.', links: [{ name: 'Guide', url: '/resources/guide' }] }];
     const programPayload = { title: 'Executive field methods', status: 'Draft', organiser: { name: 'Field Institute' }, partners: [{ name: 'CoDIN' }], featured: true, sections: programSections,
       courseMode: 'Blended', highlights: [{ label: 'Duration', value: 'Six weeks' }, { label: '', value: 'Ignore this row' }],
-      audience: '**Practitioners** studying field methods.',
+      audience: '**Practitioners** studying field methods.', groupNominations: true,
+      modules: [{ title: 'Shared methods', duration: 'Week 2', description: 'Practical methods.' }],
       qualifications: '**Two years** of field experience or equivalent training.', credential: 'Certificate in field methods',
       landing: {
         audiences: [{ title: 'Researchers', description: 'Manage field projects.' }, { title: '', description: 'Incomplete entry' }],
@@ -220,6 +221,18 @@ test('HTTP content, access, revision, feed and session regression suite', {skip:
     assert.equal(publicProgram.audience, programPayload.audience);
     assert.equal(publicProgram.qualifications, programPayload.qualifications);
     assert.equal(publicProgram.credential, programPayload.credential);
+    assert.deepEqual(publicProgram.modules, programPayload.modules);
+    const nomination = { organisation: 'Field Network', contact: 'A. Editor', email: 'nominations@example.invalid', groupSize: 4, note: 'Research team' };
+    assert.equal((await request(programUrl + '/nominations', 'POST', { ...nomination, groupSize: 0 }, '')).status, 400);
+    assert.equal((await request(programUrl + '/nominations', 'POST', nomination, '')).status, 201);
+    assert.equal((await request(programUrl + '/nominations', 'POST', nomination, '')).status, 201);
+    assert.equal((await request(programUrl + '/nominations', 'GET', undefined, '')).status, 401);
+    assert.equal((await request(programUrl + '/nominations', 'GET', undefined, studentToken)).status, 404);
+    const nominations = (await request(programUrl + '/nominations')).data.nominations;
+    assert.equal(nominations.length, 1);
+    assert.equal(nominations[0].organisation, nomination.organisation);
+    assert.equal(nominations[0].groupSize, nomination.groupSize);
+
     assert.deepEqual(publicProgram.landing.audiences, [programPayload.landing.audiences[0]]);
     assert.deepEqual(publicProgram.landing.outcomes, programPayload.landing.outcomes);
     assert.deepEqual(publicProgram.landing.qualifications, programPayload.landing.qualifications);

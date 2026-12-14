@@ -193,3 +193,52 @@
 @container(max-width:660px) {
   .codin-site .executive-landing-details > .executive-qualifications { grid-template-columns: minmax(0, 1fr); }
 }
+
+.codin-site :is(.executive-program-overview, .executive-program-modules) {
+  padding: clamp(1.8rem, 4.5vw, 4rem) var(--executive-gutter);
+  border-bottom: 1px solid #d7d6cc;
+  scroll-margin-top: 1rem;
+}
+.codin-site .executive-program-overview { display: grid; grid-template-columns: minmax(0, .7fr) minmax(0, 1.3fr); gap: 1.1rem clamp(1.2rem, 5vw, 5rem); }
+.codin-site :is(.executive-program-overview, .executive-program-modules) h2 { font-size: clamp(1.9rem, 4vw, 3.5rem); margin: 0 0 .85rem; }
+.codin-site .executive-program-overview > .rich-text { max-width: 68ch; }
+.codin-site .executive-program-overview .rich-text > :first-child { margin-top: 0; }
+.codin-site .executive-program-modules { background: color-mix(in srgb, var(--executive-accent) 7%, var(--executive-paper)); }
+.codin-site .executive-module-list { display: grid; gap: .6rem; margin-top: .8rem; }
+.codin-site .executive-module { border: 1px solid #c7d0c9; border-radius: .35rem; background: var(--executive-paper, #fffdf8); }
+.codin-site .executive-module > summary {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: .65rem; align-items: center;
+  list-style: none; padding: .9rem 1.05rem; font: 550 clamp(1.12rem, 2vw, 1.55rem)/1.23 var(--font-serif); cursor: pointer;
+}
+.codin-site .executive-module > summary::-webkit-details-marker { display: none; }
+.codin-site .executive-module > summary::after { content: '+' / ''; justify-self: end; color: var(--executive-dark, #1d3127); }
+.codin-site .executive-module[open] > summary::after { content: '−' / ''; }
+.codin-site .executive-module > summary > small { color: #41534a; font: 600 .85rem var(--font-sans); }
+.codin-site .executive-module-body { border-top: 1px solid #d7d6cc; padding: .9rem 1.05rem; min-width: 0; max-width: 78ch; }
+.codin-site .executive-module-body .rich-text > :first-child { margin-top: 0; }
+.codin-site .executive-module-body .rich-text li { margin-bottom: .35rem; }
+.codin-site .executive-award-criteria h4 { font-size: .85rem; font-weight: 700; margin: .55rem 0 .2rem; }
+.codin-site .executive-faculty-bio > summary { cursor: pointer; list-style: none; }
+.codin-site .executive-faculty-bio > summary::-webkit-details-marker { display: none; }
+.codin-site .executive-bio-excerpt { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.codin-site :is(.executive-bio-expand, .executive-bio-collapse) { display: block; width: fit-content; margin-top: .3rem; font-weight: 650; text-decoration: underline; text-underline-offset: .18em; }
+.codin-site .executive-faculty-bio:not([open]) .executive-bio-collapse,
+.codin-site .executive-faculty-bio[open] :is(.executive-bio-excerpt, .executive-bio-expand) { display: none; }
+.codin-site .executive-faculty-bio > .rich-text { padding-top: .5rem; }
+.codin-site .executive-program-reader .record-chapter :is(.executive-program-overview, .executive-program-modules) {
+  display: block; background: transparent; border: 0; padding: 0;
+}
+.codin-site .executive-program-reader .executive-fee-amount .executive-apply-button {
+  color: #172e25; background: #fffdf8; border-color: #fffdf8;
+}
+.codin-site .executive-nomination-form { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .9rem; max-width: 40rem; }
+.codin-site .executive-nomination-form label { display: grid; gap: .25rem; font-weight: 650; }
+.codin-site .executive-nomination-form label:has(textarea), .codin-site .executive-nomination-form > p { grid-column: 1 / -1; }
+.codin-site .executive-nomination-form :is(input,textarea) { width: 100%; padding: .5rem; font-weight: 400; background: #fffdf8; border: 1px solid #a9b3ac; border-radius: .25rem; }
+.codin-site .executive-nomination-form button { justify-self: start; color: white; background: var(--executive-dark); }
+@media (max-width:660px) {
+  .codin-site .executive-program-overview, .codin-site .executive-nomination-form { grid-template-columns: minmax(0, 1fr); }
+  .codin-site .executive-module > summary { grid-template-columns: minmax(0, 1fr) auto; }
+  .codin-site .executive-module > summary:has(small) > small { grid-row: 2; }
+  .codin-site .executive-module > summary::after { grid-column: 2; grid-row: 1; }
+}

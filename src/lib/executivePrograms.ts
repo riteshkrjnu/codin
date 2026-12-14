@@ -25,6 +25,7 @@ export type W2MDossier = {
 };
 export const courseModes = ['Online', 'In person', 'Blended'] as const;
 export type CohortFeeTier = { label: string; amount: number };
+export type ProgramModule = { title: string; duration?: string; description: string };
 export type CourseHighlight = { label: string; value: string };
 export type ExecutiveLandingContent = {
   audiences?: { title: string; description: string }[];
@@ -42,6 +43,7 @@ export type ExecutiveProgram = {
   organiser: Organisation; partners: Organisation[]; instructors: ExecutiveInstructor[];
   audience?: string; outcomes?: string; qualifications?: string; credential?: string; curriculum?: string;
   courseMode?: typeof courseModes[number]; highlights?: CourseHighlight[]; landing?: ExecutiveLandingContent;
+  modules?: ProgramModule[]; groupNominations?: boolean;
   delivery?: string; admissions?: string; faq?: string; contact?: string;
   cohorts: ExecutiveCohort[]; sections?: ExecutiveSection[]; kind?: W2MProgramKind; dossier?: W2MDossier;
 };
@@ -54,6 +56,28 @@ export type ExecutiveCohort = {
   fee: number; feeTiers?: CohortFeeTier[]; paymentInstructions?: string; requiredCredits: number; requiredCoursesCount: number; courses: CohortCourse[];
   copiedFrom?: string; sections?: ExecutiveSection[]; dossier?: W2MDossier; legacyCourseSlug?: string;
 };
+
+export function programModules(program: ExecutiveProgram) {
+  if (program.modules !== undefined) return program.modules;
+  const legacy = [program.dossier, ...program.cohorts.filter(cohort => cohort.status !== 'Draft').map(cohort => cohort.dossier)];
+  const modules: ProgramModule[] = [...(program.landing?.curriculum || [])];
+  for (const dossier of legacy) {
+    const outline = dossier?.subPages?.find(page => page.type === 'course_overview')?.content?.modules;
+    if (Array.isArray(outline)) modules.push(...outline);
+  }
+  const titles = new Set<string>();
+  return modules.filter(module => {
+    const title = typeof module?.title === 'string' ? module.title.trim().toLowerCase() : '';
+    if (!title || titles.has(title)) return false;
+    titles.add(title);
+    return true;
+  });
+}
+
+export function programOverview(program: ExecutiveProgram) {
+  const legacy = program.dossier?.subPages?.find(page => page.type === 'course_overview')?.content?.description;
+  return program.dossier?.longDescription || (typeof legacy === 'string' && legacy) || program.description;
+}
 
 export function nextScheduledCohort(cohorts: ExecutiveCohort[], now = Date.now()) {
   let next: ExecutiveCohort | undefined;
